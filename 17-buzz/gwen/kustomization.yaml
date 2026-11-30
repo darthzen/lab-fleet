@@ -40,6 +40,7 @@ configMapGenerator:
   - daily-briefing.md=skill-daily-briefing.md
   - long-files.md=skill-long-files.md
   - writing-a-spec.md=skill-writing-a-spec.md
+  - oracle.md=skill-oracle.md
 generatorOptions:
   labels:
     app: gwen
