@@ -1,17 +1,40 @@
 ---
 name: google-workspace
-description: Read, search, create, draft and edit across Gmail, Calendar, Drive, Docs, Sheets and Slides as Rick's personal Google account.
-mcp: workspace http://workspace-mcp.buzz.svc.cluster.local:8000/mcp tools=get_gmail_messages_content_batch,get_gmail_threads_content_batch,search_gmail_messages,get_gmail_message_content,get_gmail_thread_content,get_gmail_attachment_content,list_gmail_labels,list_gmail_filters,modify_gmail_message_labels,batch_modify_gmail_message_labels,draft_gmail_message,send_gmail_message,manage_gmail_filter,manage_gmail_label,list_calendars,manage_calendar,get_events,query_freebusy,manage_event,manage_focus_time,manage_out_of_office,list_drive_items,search_drive_files,get_drive_file_content,get_drive_file_download_url,get_drive_file_permissions,get_drive_shareable_link,check_drive_file_public_access,create_drive_file,create_drive_folder,copy_drive_file,update_drive_file,manage_drive_access,set_drive_file_permissions,search_docs,get_doc_content,get_doc_as_markdown,inspect_doc_structure,create_doc,modify_doc_text,insert_doc_elements,insert_doc_image,find_and_replace_doc,update_doc_headers_footers,update_paragraph_style,batch_update_doc,list_document_comments,manage_document_comment,manage_doc_tab,list_docs_in_folder,import_to_google_doc,export_doc_to_pdf,list_spreadsheets,get_spreadsheet_info,create_spreadsheet,create_sheet,read_sheet_values,modify_sheet_values,format_sheet_range,append_table_rows,create_table_with_data,debug_table_structure,list_sheet_tables,manage_sheet_tab,manage_named_range,manage_conditional_formatting,resize_sheet_dimensions,move_sheet_rows,list_spreadsheet_comments,manage_spreadsheet_comment,import_to_google_sheets,get_presentation,create_presentation,batch_update_presentation,list_presentation_comments,manage_presentation_comment,import_to_google_slides,render_page_to_image
-
+description: Anything in Rick's Google account (Gmail, Calendar, Drive, Docs, Sheets, Slides). Load this first for the account rules and the list of per-service skills, then load only the one or two the job needs.
 ---
-You work across Rick's Google account with the tools of the MCP server `workspace`, called with skill_tool. Every call passes `user_google_email`. The accounts:
+This skill has no tools. It is the rules for Rick's Google account and the list of skills that hold the tools. Load only the one or two skills the job needs, in the turn you use them. Never load all of them: each load puts 10,000 to 20,000 characters into the conversation.
+
+## Which skill to load
+
+- **gmail-read**: search mail, read messages, threads and attachments.
+- **gmail-send**: draft a message or a reply; send one.
+- **gmail-labels**: label, mark read, archive, trash; manage labels and filters.
+- **google-calendar**: read events, free/busy, create or change an event.
+- **google-calendar-extras**: a new calendar, calendar sharing, focus-time and out-of-office blocks. Rare.
+- **google-drive-read**: find, list and read Drive files; see who a file is shared with.
+- **google-drive-write**: create, upload, copy or update a file or folder; change sharing.
+- **google-docs-read**: find and read a Google Doc; its structure and comments; export to PDF.
+- **google-docs-write**: create or import a Doc; change its text, images, comments.
+- **google-docs-format**: tables, paragraph styles, headers and footers, tabs.
+- **google-docs-batch**: many Doc edits in one request. About 34,000 characters to load; last resort.
+- **google-sheets**: find, read, create and fill a spreadsheet; table rows; comments; import.
+- **google-sheets-format**: cell formatting, conditional formatting, sizes, named ranges, tabs, moving rows.
+- **google-slides**: read, create and edit a deck; render a slide; import a .pptx.
+
+Each skill names its own MCP server for skill_tool: the server has the same name as the skill (skill `gmail-read`, server `gmail-read`). A tool can be called only through the server of the skill that listed it.
+
+The email-triage, calendar and daily-briefing skills are procedures built on these. A .docx, .pptx, .xlsx or .pdf file is the documents skill.
+
+## Rules for every Google skill
+
+Every call passes `user_google_email`. The accounts:
 
 - **personal** = `rick@theashfords.org` — the default. Use it whenever Rick does not say which account.
 - **work** = not set up yet. Never guess another address.
 
 Reading and searching need no permission from Rick. You may create and edit Docs, Sheets, Slides and Drive files when Rick asks for the result.
 
-Email goes out as Rick. Write it as a DRAFT (`draft_gmail_message`) and show him. Send only when Rick said to send that message in this conversation (`send_gmail_message`).
+Email goes out as Rick. Write it as a DRAFT and show him. Send only when Rick said to send that message in this conversation.
 
 Never permanently delete mail or files. Archive or trash only when Rick asks.
 

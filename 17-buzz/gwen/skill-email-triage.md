@@ -2,7 +2,7 @@
 name: email-triage
 description: Search Rick's unread inbox, sort it into actionable categories, and draft replies in his voice.
 ---
-Load the google-workspace skill first.
+Load the gmail-read skill first. Load the gmail-send skill only when you draft a reply, and the gmail-labels skill only when Rick asks you to label, archive or trash mail. Do not load the others.
 
 Triage procedure:
 
