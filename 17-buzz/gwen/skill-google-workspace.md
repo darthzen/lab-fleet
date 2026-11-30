@@ -21,7 +21,7 @@ This skill has no tools. It is the rules for Rick's Google account and the list 
 - **google-sheets-format**: cell formatting, conditional formatting, sizes, named ranges, tabs, moving rows.
 - **google-slides**: read, create and edit a deck; render a slide; import a .pptx.
 
-Each skill names its own MCP server for skill_tool: the server has the same name as the skill (skill `gmail-read`, server `gmail-read`). A tool can be called only through the server of the skill that listed it.
+Every Google skill uses the same MCP server for skill_tool: `workspace`. Loading a skill shows you only that skill's tools; load the skill that lists a tool before you call it.
 
 The email-triage, calendar and daily-briefing skills are procedures built on these. A .docx, .pptx, .xlsx or .pdf file is the documents skill.
 
