@@ -2,10 +2,8 @@
 #   ask(question, context, caller="anonymous")
 # Streamable HTTP at /mcp, stateless. Source: ~/Developer/oracle.
 #
-# Image built in-cluster by kaniko and pushed to Harbor (deploy/build.sh in
-# the source repository; the committed tree goes to kaniko as a tar on stdin
-# because the repository has no GitHub remote):
-#   cd ~/Developer/oracle && deploy/build.sh 0.1.0
+# Image built in-cluster by kaniko, which clones the public source repository
+# (github.com/darthzen/oracle-mcp, deploy/Dockerfile), and pushed to Harbor,
 # so it needs the harbor-pull imagePullSecret (out of band, not in this repo).
 #
 # The `oracle` Secret (OPENROUTER_API_KEY) is created out of band — see
@@ -65,9 +63,8 @@ spec:
         # `context` longer than this is rejected, never cut.
         - name: ORACLE_MAX_CONTEXT_CHARS
           value: "60000"
-        - name: ORACLE_MAX_OUTPUT_TOKENS
-          value: "2000"
-        image: registry.ash4d.com/ash4d-lab/oracle-mcp:0.1.0
+        # No ORACLE_MAX_OUTPUT_TOKENS: the preset's max_tokens (2000) is the single place the output limit is set.
+        image: registry.ash4d.com/ash4d-lab/oracle-mcp:0.1.1
         imagePullPolicy: IfNotPresent
         livenessProbe:
           httpGet:
