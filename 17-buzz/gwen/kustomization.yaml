@@ -38,6 +38,8 @@ configMapGenerator:
   - calendar.md=skill-calendar.md
   - email-triage.md=skill-email-triage.md
   - daily-briefing.md=skill-daily-briefing.md
+  - long-files.md=skill-long-files.md
+  - writing-a-spec.md=skill-writing-a-spec.md
 generatorOptions:
   labels:
     app: gwen

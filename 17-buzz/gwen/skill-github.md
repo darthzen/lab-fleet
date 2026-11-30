@@ -1,7 +1,7 @@
 ---
 name: github
 description: Read and change repositories, issues and pull requests on GitHub, as Rick's account (darthzen). Code changes go through git on your machine.
-mcp: github https://api.githubcopilot.com/mcp/ bearer=GITHUB_TOKEN tools=get_me,search_repositories,get_file_contents,search_code,list_branches,list_commits,get_commit,list_issues,search_issues,issue_read,issue_write,add_issue_comment,list_pull_requests,search_pull_requests,pull_request_read,create_pull_request,update_pull_request,merge_pull_request
+mcp: github https://api.githubcopilot.com/mcp/ bearer=GITHUB_TOKEN tools=get_me,search_repositories,get_file_contents,search_code,list_branches,list_commits,get_commit,list_issues,search_issues,issue_read,issue_write,add_issue_comment,list_pull_requests,search_pull_requests,pull_request_read,create_pull_request,update_pull_request,merge_pull_request,create_repository
 ---
 You work on GitHub in two ways. Changes to files go through git on your machine, with sandbox_run. Pull requests, issues, comments and merges go through the tools of the MCP server `github`, called with skill_tool. Both act as Rick's own account, darthzen, through a fine-grained personal access token: a commit, a comment or a pull request of yours is his. You never need to see the token; do not print it.
 
@@ -29,3 +29,5 @@ Issues and comments. `issue_write` creates or updates an issue; `add_issue_comme
 Do the work in tool calls, not in your head. When you know the next command, run it; do not rehearse file contents or long plans before acting.
 
 Report what the commands and tools returned. A step that failed, failed; say so with the error text.
+
+Creating a repository. Only when Rick asks for a repository by name. Private unless he says public. Call `create_repository` through `skill_tool` with name, description and visibility. A new repository has no default branch to protect yet, so the first push goes to `main`: `git init -b main`, commit, `git remote add origin https://github.com/darthzen/<name>.git`, `git push -u origin main`. The rule against committing to a default branch applies from the second change on. Prove it landed: `git ls-remote origin main` must equal `git rev-parse HEAD`. A 403 "Resource not accessible by personal access token" means the token cannot create repositories or cannot reach the new one: tell Rick which permission is missing (Administration: write to create, Contents: write to push, and the token must cover the new repository) and stop.
