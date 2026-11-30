@@ -151,7 +151,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: gwen
-        image: registry.ash4d.com/ash4d-lab/gwen:0.9.3
+        image: registry.ash4d.com/ash4d-lab/gwen:0.9.4
         imagePullPolicy: IfNotPresent
         env:
         # Telegram added 2026-11-22 (Rick): the Buzz iPhone app has no push for
@@ -198,6 +198,19 @@ spec:
         # it convenes its Fusion panel.
         - name: GWEN_MCP_CALL_TIMEOUT_MS
           value: "330000"
+        # Model requests to the local llama-server (0.9.4). Silence limit: 600 s
+        # covers a cold prompt of the whole 262144-token context at 440 tok/s.
+        - name: GWEN_FRONT_IDLE_TIMEOUT_MS
+          value: "600000"
+        # Whole request: a cold prompt plus 8192 output tokens at half speed.
+        # The old fixed 90 s cut off any generation longer than about 5800 tokens.
+        - name: GWEN_FRONT_TIMEOUT_MS
+          value: "900000"
+        # Stored conversation budget and the cap on one stored tool result.
+        - name: GWEN_HISTORY_MAX_CHARS
+          value: "120000"
+        - name: GWEN_HISTORY_MAX_RESULT_CHARS
+          value: "20000"
         # The background research worker. A plain slug for now, so the ZDR
         # policy comes from the service. Rick's decision (2026-11-22) is to
         # move this to a preset with these same settings so the model is a
