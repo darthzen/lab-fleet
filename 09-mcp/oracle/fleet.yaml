@@ -1,0 +1,35 @@
+# Fleet bundle — oracle (raw manifests): an MCP server any lab agent can call
+# to get one answer from a stronger model. One tool, `ask(question, context,
+# caller)`; each call is one request to the OpenRouter preset `@preset/oracle`
+# (Responses API). The preset holds the model, the server tools (web search,
+# web fetch, Fusion) and the system prompt; the server adds no prompt.
+#
+# Built for Gwen (17-buzz/gwen), who runs on a local model and can loop on a
+# failing shell or test step: after two failures on one step she asks here
+# before a third attempt. It is not hers alone; any agent in the cluster can
+# call it.
+#
+# Source: ~/Developer/oracle (local git repository, no GitHub remote).
+#
+# Standalone on purpose: its own OpenRouter key (monthly limit set at
+# OpenRouter) and its own preset, so its spend is separate from every agent's.
+# The server's per-caller hourly limit is the second guard behind that key
+# limit.
+#
+# ClusterIP only, no Ingress: the server does not authenticate callers, so
+# what can reach the Service can spend the key. In-cluster address:
+#   http://oracle.ai.svc.cluster.local:8080/mcp
+#
+# Nested under 09-mcp with its own fleet.yaml, so Fleet treats it as its own
+# bundle (lab-ai-09-mcp-oracle) and no GitRepo change is needed — same
+# mechanism as 09-mcp/jev and 09-mcp/ollama-code.
+#
+# PREREQUISITES, out of band:
+#   1. Secret `oracle` (OPENROUTER_API_KEY) — see oracle.secret.example.yaml.txt.
+#   2. Secret `harbor-pull` in `ai` (already there; the image is ours, in Harbor).
+#   3. The OpenRouter preset `@preset/oracle`. Without it every call fails
+#      with an OpenRouter error and nothing is spent.
+defaultNamespace: ai
+
+helm:
+  takeOwnership: true
