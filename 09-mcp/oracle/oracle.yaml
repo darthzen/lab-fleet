@@ -1,0 +1,127 @@
+# oracle — one answer from a stronger model, as an MCP server. One tool:
+#   ask(question, context, caller="anonymous")
+# Streamable HTTP at /mcp, stateless. Source: ~/Developer/oracle.
+#
+# Image built in-cluster by kaniko and pushed to Harbor (deploy/build.sh in
+# the source repository; the committed tree goes to kaniko as a tar on stdin
+# because the repository has no GitHub remote):
+#   cd ~/Developer/oracle && deploy/build.sh 0.1.0
+# so it needs the harbor-pull imagePullSecret (out of band, not in this repo).
+#
+# The `oracle` Secret (OPENROUTER_API_KEY) is created out of band — see
+# oracle.secret.example.yaml.txt.
+#
+# ONE REPLICA. The per-caller hourly count lives in the process. A second
+# replica would double the limit; a restart clears the count.
+#
+# After changing this file, let Fleet roll it; never `rollout restart` a
+# Fleet-managed Deployment (it writes an annotation Fleet then reverts).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: oracle
+  name: oracle
+  namespace: ai
+spec:
+  replicas: 1
+  # Recreate, not a rolling update: two pods at once would each keep their own
+  # hourly count.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: oracle
+  template:
+    metadata:
+      labels:
+        app: oracle
+    spec:
+      automountServiceAccountToken: false
+      # The Service is named oracle, so Kubernetes would inject
+      # ORACLE_PORT=tcp://ip:8080 and friends into the ORACLE_* names the
+      # server reads its settings from.
+      enableServiceLinks: false
+      # A call can run for minutes (Fusion). Let one in flight finish.
+      terminationGracePeriodSeconds: 310
+      containers:
+      - env:
+        - name: OPENROUTER_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: oracle
+              key: OPENROUTER_API_KEY
+        # The preset holds the model, the server tools and the system prompt.
+        - name: ORACLE_MODEL
+          value: "@preset/oracle"
+        # Seconds for the upstream call. A plain call takes seconds; one where
+        # the model runs Fusion takes minutes.
+        - name: ORACLE_TIMEOUT
+          value: "300"
+        # Calls per caller per rolling hour. Over it: a tool error, no
+        # upstream call. Second guard behind the key's monthly limit.
+        - name: ORACLE_RATE_LIMIT_PER_HOUR
+          value: "20"
+        # `context` longer than this is rejected, never cut.
+        - name: ORACLE_MAX_CONTEXT_CHARS
+          value: "60000"
+        - name: ORACLE_MAX_OUTPUT_TOKENS
+          value: "4096"
+        image: registry.ash4d.com/ash4d-lab/oracle-mcp:0.1.0
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 30
+        name: server
+        ports:
+        - containerPort: 8080
+          name: mcp
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+          initialDelaySeconds: 3
+          periodSeconds: 10
+        resources:
+          limits:
+            cpu: 250m
+            memory: 256Mi
+          requests:
+            cpu: 50m
+            memory: 64Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 10001
+          seccompProfile:
+            type: RuntimeDefault
+        volumeMounts:
+        - mountPath: /tmp
+          name: tmp
+      imagePullSecrets:
+      - name: harbor-pull
+      volumes:
+      - emptyDir: {}
+        name: tmp
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: oracle
+  name: oracle
+  namespace: ai
+spec:
+  ports:
+  - name: mcp
+    port: 8080
+    targetPort: 8080
+  selector:
+    app: oracle
+  type: ClusterIP
