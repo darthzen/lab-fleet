@@ -29,10 +29,12 @@
 #   DNS: tesladash.ash4d.com CNAME a7ac2482-e55f-49ea-a352-0028a54748c3.cfargotunnel.com,
 #   proxied (orange cloud). Lives in Cloudflare, not in this repo.
 #   Cache Rule (zone ash4d.com, phase http_request_cache_settings, 2026-12-01):
-#   host eq tesladash.ash4d.com -> edge TTL and browser TTL "respect origin".
-#   Without it the zone's 4 h Browser Cache TTL overrides the app's
-#   Cache-Control: no-cache on /static and the car runs a stale front end for
-#   hours after a deploy. Created via API, like the DNS record.
+#   host eq tesladash.ash4d.com -> edge cache OFF (cache: false), browser TTL
+#   "respect origin". Without the browser part the zone's 4 h Browser Cache TTL
+#   overrides the app's Cache-Control: no-cache on /static, and the car runs a
+#   stale front end for hours after a deploy. Edge caching stays off: a first
+#   version set cache: true, which made header-less API responses (/api/config,
+#   /api/probe/echo) cacheable and served them stale. Created via API.
 #   Redirect Rule (phase http_request_dynamic_redirect, 2026-12-01): host eq
 #   tesladash.ash4d.com and not ssl -> 301 https://, path and query kept. The
 #   zone has Always Use HTTPS off; the car loaded http:// ("Not secure"), where
