@@ -231,12 +231,13 @@ spec:
           value: /nv-cache
         - name: CUDA_CACHE_MAXSIZE
           value: '4294967296'
-        # Upstream ggml-org image, pinned by digest (build b11058, CUDA 12.8.1
+        # Upstream ggml-org image, pinned by digest (build b12888 since
+        # 2026-12-01, was b11058; the explicit cuda12 tag, CUDA 12.8.1
         # base — the host driver is 580.x / CUDA 13, which still RUNS 12.x
         # binaries; a CUDA 13 toolkit cannot BUILD for Volta at all). A BCI
         # rebuild via lab-image-build is the path if a draft branch is ever
         # wanted; a maintained vendor image is not a base-image deviation.
-        image: ghcr.io/ggml-org/llama.cpp:server-cuda-b11058@sha256:480f67114291c698d2b13097e0e3efdd57e81aa3a9de6720564c307663868a59
+        image: ghcr.io/ggml-org/llama.cpp:server-cuda12-b12888@sha256:4e6f259ed676341a95570fec504ca9d7402ae3fd265c3470afe7f7261112d0bb
         imagePullPolicy: IfNotPresent
         name: llama-server
         ports:
