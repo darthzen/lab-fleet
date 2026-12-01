@@ -1,0 +1,4 @@
+fleet.yaml
+*.secret.example.yaml.txt
+README.md
+.DS_Store

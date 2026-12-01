@@ -1,0 +1,48 @@
+# Fleet bundle — Clockwork (local Helm chart; this directory IS the chart).
+#
+# Ticketing and run tracking for AI agents: REST API under /api/v1, MCP server
+# at /mcp (streamable HTTP, stateless), web UI under /ui. Source and spec:
+# github.com/darthzen/clockwork. One stateless Deployment plus its own
+# PostgreSQL StatefulSet; every setting is in values.yaml.
+#
+# First in-repo chart in lab-fleet. Fleet treats a path holding a Chart.yaml as
+# a Helm chart, so there is no `helm.chart` / `helm.repo` here. One chart per
+# path still applies: anything raw that Clockwork later needs goes in a sibling
+# path, not in this directory.
+#
+# NOT DEPLOYED YET (written 2026-12-01). Nothing reads this path until
+# 14-cluster-mgmt/gitrepos/lab-clockwork.yaml is applied on the Rancher
+# controller. FRESH INSTALL: nothing named clockwork exists on sdf1.
+#
+# MANUAL PREREQUISITES — all four before the GitRepo is applied:
+#   1. The image. Clockwork's Dockerfile lands with its work package WP-16;
+#      build it with the lab-image-build skill and set image.tag in values.yaml
+#      to the tag that landed in Harbor:
+#        registry.ash4d.com/ash4d-lab/clockwork:<tag>
+#   2. Namespace and Secret `clockwork` — see clockwork.secret.example.yaml.txt:
+#        kubectl --context sdf1 create namespace clockwork
+#        kubectl --context sdf1 -n clockwork create secret generic clockwork \
+#          --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)" \
+#          --from-literal=CLOCKWORK_BOOTSTRAP_EMAIL='<owner email>' \
+#          --from-literal=CLOCKWORK_BOOTSTRAP_PASSWORD="$(openssl rand -base64 24)"
+#   3. Secret `harbor-pull` copied into the namespace (the image is ours):
+#        kubectl --context sdf1 -n ai get secret harbor-pull -o json \
+#          | jq '{apiVersion,kind,type,data,metadata:{name:.metadata.name,namespace:"clockwork"}}' \
+#          | kubectl --context sdf1 apply -f -
+#   4. DNS: clockwork.ash4d.com -> 192.168.7.150 (shared Traefik VIP), DNS-only
+#      (not proxied) in Cloudflare, like searxng.ash4d.com.
+#
+# Then:
+#   kubectl --context rancher apply -f 14-cluster-mgmt/gitrepos/lab-clockwork.yaml
+#
+# LAN ONLY. Every route needs a session or a token, but the login form has no
+# rate limiting (spec 13.8 leaves that to the proxy), so do NOT add this host
+# to 23-cloudflare-tunnel without putting a limiter in front of it.
+#
+# DATA: the database is the only state. Its PVC is on `freezer` (reclaimPolicy
+# Retain), and a StatefulSet's PVC survives a `helm uninstall`, so removing
+# this path stops the service without deleting tickets. To pause, set
+# spec.paused on the GitRepo; do not remove the path.
+defaultNamespace: clockwork
+helm:
+  releaseName: clockwork

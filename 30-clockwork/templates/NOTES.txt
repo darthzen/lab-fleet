@@ -1,0 +1,12 @@
+Clockwork {{ .Values.image.tag }} in namespace {{ .Release.Namespace }}.
+{{- if .Values.ingress.enabled }}
+
+  Web UI   http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}/ui/login
+  REST     http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}/api/v1   (docs at /api/v1/docs)
+  MCP      http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}/mcp/     (streamable HTTP, bearer token)
+{{- end }}
+
+In-cluster: http://{{ include "clockwork.name" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}
+
+The first owner signs in with CLOCKWORK_BOOTSTRAP_EMAIL / CLOCKWORK_BOOTSTRAP_PASSWORD
+from Secret `{{ .Values.existingSecret }}`.

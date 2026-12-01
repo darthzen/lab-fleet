@@ -1,0 +1,7 @@
+apiVersion: v2
+name: clockwork
+description: Clockwork — ticketing and run tracking for AI agents (REST API, MCP server, web UI) with its own PostgreSQL
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/darthzen/clockwork
