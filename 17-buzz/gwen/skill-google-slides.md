@@ -11,4 +11,4 @@ Reading needs no permission from Rick. You may create and edit decks when Rick a
 
 Read a deck with `get_presentation` before you change it: the element ids that `batch_update_presentation` needs come from there. After a change, look at the slide with `render_page_to_image`.
 
-A .pptx made on the VM (the documents skill) becomes a deck with `import_to_google_slides`.
+A .pptx made on your machine (the documents skill) becomes a deck with `import_to_google_slides`.

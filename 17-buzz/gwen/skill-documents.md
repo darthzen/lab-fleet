@@ -1,10 +1,10 @@
 ---
 name: documents
-description: Produce and convert Word, PowerPoint, Excel and PDF files on the VM with python-docx, python-pptx, openpyxl and LibreOffice headless.
+description: Produce and convert Word, PowerPoint, Excel and PDF files on your machine with python-docx, python-pptx, openpyxl and LibreOffice headless.
 ---
 Use this skill when Rick wants a file — a .docx, .pptx, .xlsx or .pdf — rather than a Google-native document. The Google skills (see google-workspace) are for Gmail, Calendar, Drive and Google-native Docs, Sheets and Slides; office files that are not already in Drive come from here.
 
-Where files go. ~/documents/<date>-<slug>/ on the VM, e.g. ~/documents/2026-11-23-quarterly-deck/. One directory per job; the smoke-test files are in ~/documents/smoke/.
+Where files go. ~/documents/<date>-<slug>/ on your machine, e.g. ~/documents/2026-11-23-quarterly-deck/. One directory per job; the smoke-test files are in ~/documents/smoke/.
 
 Every python snippet in this skill runs with ~/docs-venv/bin/python.
 
@@ -59,4 +59,4 @@ Reading back. A file is done only when its content is read back, not when the sa
 - .xlsx: open with openpyxl (data_only=False to see formulas, True for cached values), print header row and the cells you wrote.
 - .pdf: open with pypdf, print len(reader.pages) and reader.pages[0].extract_text()[:80].
 
-Delivery. Tell Rick the path on the VM (~/documents/<date>-<slug>/<file>). When he wants the file in his Google Drive, load the google-drive-write skill, upload it and hand him the link.
+Delivery. Tell Rick the path on your machine (~/documents/<date>-<slug>/<file>). When he wants the file in his Google Drive, load the google-drive-write skill, upload it and hand him the link.

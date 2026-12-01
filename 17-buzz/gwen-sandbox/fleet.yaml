@@ -1,66 +1,55 @@
-# Fleet bundle — Gwen's sandbox: a KubeVirt virtual machine (raw manifests).
+# Fleet bundle — Gwen's sandbox: the Service her agent reaches her machine by,
+# and her cluster identity (gwen-cluster-access.yaml).
 #
-# A full openSUSE Leap 16.0 machine that belongs to Gwen: her own kernel,
-# systemd, zypper and a root disk that keeps every change. She reaches it over
-# SSH at gwen-sandbox.buzz.svc:22 as user `gwen` (passwordless sudo). Rick chose
-# a VM over a container on 2026-11-22 for the isolation and so she can mount
-# filesystems herself. The root filesystem is XFS, as SUSE's prebuilt image
-# ships it, so there are no snapshots to roll back to; Rick chose on 2026-11-22
-# to leave it that way over a manual btrfs reinstall.
+# HER MACHINE (since 2026-12-01). A systemd-nspawn container named `gwen` on
+# sdf1, OUTSIDE Kubernetes: openSUSE Leap 16.0, root at
+# /var/lib/machines/gwen (btrfs subvolume on the Plextor scratch disk), host
+# network, sshd on port 2223, MemoryMax=16G. Config on sdf1:
+#   /etc/systemd/nspawn/gwen.nspawn
+#   /etc/systemd/system/systemd-nspawn@gwen.service.d/limits.conf
+# Manage it with `machinectl` / `systemctl {start,stop} systemd-nspawn@gwen`.
+# Rick moved her off the KubeVirt VM to free memory; the VM's root filesystem
+# was copied in whole, including its SSH host keys, so her pinned host key and
+# everything installed by hand carried over. The VM and its PVC are gone.
 #
-# Needs KubeVirt (28-kubevirt) and CDI (29-cdi).
+# What differs from the VM:
+#   - PrivateUsers=no (Rick, 2026-12-01): container root is host root, within
+#     nspawn's capability and seccomp limits. Her ServiceAccount is already
+#     cluster-admin, which reaches host root anyway.
+#   - podman cannot run containers there (nested user namespaces cannot mount
+#     /proc under nspawn; rootful lacks CAP_NET_ADMIN on the host network).
+#     Rick chose builds in the cluster instead: ~gwen/.local/bin/kbuild sends a
+#     directory to a kaniko pod in namespace `ai`, pushing as her robot through
+#     the out-of-band Secret ai/gwen-harbor-push (made from her auth.json):
+#       kubectl -n ai create secret generic gwen-harbor-push \
+#         --type=kubernetes.io/dockerconfigjson \
+#         --from-file=.dockerconfigjson=<her ~/.config/containers/auth.json>
+#     Throwaway services (Postgres for tests) run as pods in `ai`; her machine
+#     reaches pod IPs directly. See ../gwen/skill-build-image.md.
+#   - DNS: /etc/resolv.conf there points at CoreDNS (10.43.0.10) with the pod
+#     search domains, then Tailscale DNS, so *.svc.cluster.local still works.
+#     ResolvConf=off in the .nspawn file keeps nspawn from replacing it.
+#   - ~/.kube/config there talks to https://127.0.0.1:6443.
+#   - Rick's Dropbox is bind-mounted read-write at /dropbox (root-owned; write
+#     with sudo). The NFS export the VM used was removed.
+#   - NetworkManager, chronyd, auditd and cloud-init are masked/disabled: on
+#     the host network NetworkManager would manage sdf1's own NICs.
 #
-# STORAGE: the 20Gi root disk is a sparse image on the `local-path` class,
-# which lives on the 9100 PRO NVMe at /var/lib/rancher/k3s/storage. Rick asked
-# for a small disk on the fastest storage; bulk space is to come from /data
-# over NFS later. Two things follow from local-path:
-#   - That directory carries `chattr +C` on the host (set 2026-11-22), so the
-#     disk image is not copy-on-write. A VM image on copy-on-write btrfs
-#     fragments badly.
-#   - 🔴 local-path's reclaim policy is Delete. Removing this path from the
-#     GitRepo, or deleting the VirtualMachine, DELETES HER DISK. Pause the
-#     GitRepo instead. There is no Longhorn snapshot or backup of it.
-#
-# SSH KEY: her key pair is in ~/Developer/keys/gwen-sandbox/. The public half
-# is in gwen-sandbox.yaml (public keys are not secret). The private half is the
-# out-of-band Secret `gwen-sandbox-ssh` in this namespace, which her service
-# mounts for its sandbox_run tool (see ../gwen/gwen.yaml):
+# SSH KEY: her key pair is in ~/Developer/keys/gwen-sandbox/. The private half
+# is the out-of-band Secret `gwen-sandbox-ssh` in this namespace, which her
+# service mounts for its sandbox_run tool (see ../gwen/gwen.yaml):
 #   kubectl -n buzz create secret generic gwen-sandbox-ssh \
 #     --from-file=id_ed25519=$HOME/Developer/keys/gwen-sandbox/id_ed25519 \
 #     --from-file=id_ed25519.pub=$HOME/Developer/keys/gwen-sandbox/id_ed25519.pub
 #
-# CLUSTER AND REGISTRY ACCESS (Rick, 2026-11-23). Set up by hand on the machine,
-# so a REBUILT VM needs all of it again:
-#   - Tools: podman, helm, git from zypper; kubectl v1.35.6 from dl.k8s.io in
-#     /usr/local/bin (Leap 16.0 has no kubectl package).
-#   - Documents (2026-11-23): python313-pip, libreoffice-writer,
-#     libreoffice-impress, libreoffice-calc from zypper; venv at ~/docs-venv
-#     with python-docx, python-pptx, openpyxl, pypdf.
-#   - Kubernetes: ~/.kube/config holds the token of ServiceAccount buzz/gwen,
-#     which is cluster-admin. See gwen-cluster-access.yaml in this directory.
-#   - Harbor: robot account `robot$ash4d-lab+gwen`, push and pull in project
-#     ash4d-lab only, no expiry. Its token is in ~/Developer/keys/harbor/
-#     (gwen-robot.name, gwen-robot.token) and on the VM in
-#     ~/.config/containers/auth.json, written by:
-#       podman login --authfile ~/.config/containers/auth.json \
-#         --username 'robot$ash4d-lab+gwen' --password-stdin registry.ash4d.com
-#     She builds with rootless podman on the VM and pushes to
-#     registry.ash4d.com/ash4d-lab/<name>:<tag>. She can overwrite any tag in
-#     that project. To take it away, delete or disable the robot in Harbor.
-#     A pod that runs her image needs imagePullSecrets `harbor-pull` in its
-#     namespace (ash4d-lab is a private project).
+# SET UP BY HAND ON THE MACHINE (carried over from the VM; a rebuild needs it
+# again): kubectl v1.35.6 in /usr/local/bin, helm, git, skopeo; LibreOffice and
+# ~/docs-venv (python-docx, python-pptx, openpyxl, pypdf); uv; the Harbor login
+# for robot$ash4d-lab+gwen in ~/.config/containers/auth.json; the GitHub
+# credential helper ~/.local/bin/git-credential-gwen (reads GITHUB_TOKEN from
+# Secret buzz/gwen with kubectl, so no token is on her disk); kbuild.
 #
-#   - GitHub (2026-11-23): git pushes as darthzen. ~/.local/bin/git-credential-gwen
-#     (mode 700) answers git's `get` with username x-access-token and the
-#     GITHUB_TOKEN value read at that moment from Secret buzz/gwen with
-#     kubectl, so no copy of the token is on her disk. Wired with:
-#       git config --global credential.https://github.com.helper /home/gwen/.local/bin/git-credential-gwen
-#       git config --global user.name Gwen
-#       git config --global user.email 3750780+darthzen@users.noreply.github.com
-#     Her procedure is ../gwen/skill-github.md.
-#
-# cloud-init runs on FIRST BOOT ONLY. Editing the userData below changes
-# nothing on a disk that has already booted; change the machine itself.
+# BACKUP: none. The scratch disk has a history of media errors.
 defaultNamespace: buzz
 
 helm:

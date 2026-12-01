@@ -56,14 +56,15 @@
 # she reaches it only through her library_* tools. Hindsight creates the bank
 # on first use. The workflow she follows is the "Your library" part of SOUL.md.
 #
-# HER MACHINE. The sandbox_run tool is a shell on the VM in ../gwen-sandbox,
-# over SSH to its Service as user `gwen`. The private key comes from the
+# HER MACHINE. The sandbox_run tool is a shell on her machine (an nspawn
+# container on sdf1 since 2026-12-01; see ../gwen-sandbox/fleet.yaml), over SSH
+# to the Service gwen-sandbox as user `gwen`. The private key comes from the
 # out-of-band Secret `gwen-sandbox-ssh` (see ../gwen-sandbox/fleet.yaml), mounted
-# read-only. GWEN_SANDBOX_HOST_KEY pins the VM's ed25519 host key; the tool
-# refuses a machine that answers with any other key. The VM generates that key
-# on first boot, so a REBUILT VM has a new one and every command fails with
+# read-only. GWEN_SANDBOX_HOST_KEY pins the machine's ed25519 host key; the
+# tool refuses a machine that answers with any other key. The key was carried
+# over from the VM. A REBUILT machine has a new one and every command fails with
 # "Host denied (verification failed)" until the value below is replaced with
-# the output of, on the new VM:
+# the output of, on the new machine:
 #   ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 # Removing GWEN_SANDBOX_HOST takes the tool away; the rest of Gwen runs on.
 #
@@ -225,7 +226,7 @@ spec:
         # See SKILLS above.
         - name: GWEN_SKILLS_DIR
           value: /skills
-        # Her VM; see HER MACHINE above.
+        # Her machine; see HER MACHINE above.
         - name: GWEN_SANDBOX_HOST
           value: gwen-sandbox.buzz.svc.cluster.local
         - name: GWEN_SANDBOX_KEY_FILE
