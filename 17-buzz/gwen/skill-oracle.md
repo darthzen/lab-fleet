@@ -21,7 +21,7 @@ Keep `context` under 60,000 characters. A longer one is rejected, not cut: keep 
 
 ## What comes back
 
-`answer` is the oracle's reply. `model`, `cost`, `fusion_used` and `duration_s` say what served it and what it cost. A call usually takes a few seconds.
+The result is plain text: the oracle's answer first, then a line `--- oracle-metadata ---` and one line of JSON (`model`, `cost`, `fusion_used`, `tools_used`, `status`, `duration_s`) saying what served it and what it cost. A call usually takes a few seconds. If `status` is not `completed`, the answer was cut short: say so when you report it.
 
 Then do what the answer says, once, and read the result. If that fails too, you may ask once more with the new command and its new raw output. After two oracle answers on one problem have not fixed it, stop and tell Rick: what you tried, what the oracle said, and the last raw error.
 
