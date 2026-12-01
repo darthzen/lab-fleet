@@ -2,8 +2,8 @@
 
     kubectl apply -f llama-server.yaml
 
-Upstream `ghcr.io/ggml-org/llama.cpp` `server-cuda` image (pinned by digest,
-build b11058) serving `mradermacher/Qwen3.8-27B-Uncensored-GGUF` at **Q8_0**
+Upstream `ghcr.io/ggml-org/llama.cpp` `server-cuda12` image (pinned by digest,
+build b12888 since 2026-12-01; b11058 before that) serving `mradermacher/Qwen3.8-27B-Uncensored-GGUF` at **Q8_0**
 (the orcarouter abliteration of Qwen3.8-27B) from a hostPath on the 9100 PRO
 NVMe (`/var/lib/models`). GPU access is by `runtimeClassName: nvidia` plus an
 explicit `NVIDIA_VISIBLE_DEVICES` pair of UUIDs — **not** a device-plugin
@@ -103,6 +103,25 @@ Depth 4 drafts more than the model accepts and loses at long context. Row
 split is not available in this build's CUDA backend, so layer split is not a
 choice. For scale: Flash-Next (uncensored IQ4_XS) measured 220 pp / 33–34 tg
 on the same cards; Ollama was never benchmarked on this 27B tag.
+
+## b12888 (2026-12-01)
+
+Image bumped b11058 -> b12888 (`server-cuda12-b12888`), same args; all 32 flags
+were checked against the new `--help` first. Ready 62 s after the pod started.
+The benchmark tables above are b11058 numbers and were not re-run like for
+like, so treat the comparison as indicative only:
+
+| | b11058 (recorded) | b12888 |
+|---|---|---|
+| VRAM after load | 24.6 / 24.6 GiB (2026-12-01) | 23.9 / 23.8 GiB |
+| prefill | 868-879 tok/s @ 30.9K (2026-10-28) | 981-987 tok/s @ 27.8K |
+| decode, short ctx, 512 tok | 71 tok/s (2026-10-28) | 62 tok/s, 58 % draft acceptance (different prompt) |
+| decode, ~28K ctx, 512 tok | 45-52 tok/s @ 30.9K | 73-76 tok/s, 95 % acceptance (repetitive synthetic prompt, flatters MTP) |
+
+New in the load log: `Flash Attention over K/V rows not supported, set to
+disabled` for layers 3 and 64 (tensor split). Whether b11058 did the same
+silently is unknown. b12888 also has `--moe-cache-mib` / `--moe-cache-cpu-share`
+(no use on the dense 27B; relevant to Flash-Next) and `--kv-unified-per-slot`.
 
 ## Tuning order
 
