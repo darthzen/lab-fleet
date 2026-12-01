@@ -33,6 +33,10 @@
 #   Without it the zone's 4 h Browser Cache TTL overrides the app's
 #   Cache-Control: no-cache on /static and the car runs a stale front end for
 #   hours after a deploy. Created via API, like the DNS record.
+#   Redirect Rule (phase http_request_dynamic_redirect, 2026-12-01): host eq
+#   tesladash.ash4d.com and not ssl -> 301 https://, path and query kept. The
+#   zone has Always Use HTTPS off; the car loaded http:// ("Not secure"), where
+#   geolocation, getUserMedia and service workers are all unavailable.
 # Then:
 #   kubectl --context rancher apply -f 14-cluster-mgmt/gitrepos/lab-tesla-dash.yaml
 #
@@ -41,5 +45,5 @@
 #
 # REMOVE: pause first (spec.paused on lab-tesla-dash), or delete the GitRepo
 # to uninstall everything Fleet created here; then drop the tunnel ingress rule,
-# the DNS record and the Cache Rule.
+# the DNS record, the Cache Rule and the Redirect Rule.
 defaultNamespace: tesla-dash
