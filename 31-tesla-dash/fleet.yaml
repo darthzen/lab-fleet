@@ -4,7 +4,7 @@
 # Source and image: github.com/darthzen/tesladash, built in-cluster by the
 # lab-image-build skill (kaniko -> Harbor). Base is SUSE BCI Python.
 #
-#   /         dashboard (mock calendar in v1, NWS weather, RainViewer radar,
+#   /         dashboard (Google Calendar, NWS weather, RainViewer radar,
 #             Spurs tile from ESPN's public schedule API)
 #   /screen   viewport-measuring page for photographing split/expanded views
 #   /probe    ~115 browser capability checks; results at /api/probe/results.
@@ -14,13 +14,22 @@
 # EXPOSURE: tesladash.ash4d.com, proxied CNAME -> the ash4d-home tunnel
 # (23-cloudflare-tunnel) -> cloudflared -> this Service DIRECTLY, not via
 # Traefik. There is no Ingress and no LAN hostname, so the tunnel is the only
-# way in. NO Cloudflare Access yet, deliberately: the car's browser must load
-# it with no login, and v1 serves only a mock calendar and public weather.
-# Put Access (or a path secret, as jev-mcp does) in front BEFORE the real
-# calendar is wired in. Until then /api/probe accepts unauthenticated POSTs
-# (size-capped, in-memory ring buffers, nothing persisted).
+# way in. No Cloudflare Access: the car's browser cannot do a login flow well,
+# so since 0.1.6 the app itself gates /, /api/snapshot, /api/stream and the
+# probe results behind DEVICE ENROLLMENT: /enroll/<token> (single use per pod
+# lifetime) sets a signed, HttpOnly, one-year cookie in that browser; anything
+# else gets 403. /probe, /screen, /static, /api/config stay open. Rotate
+# enroll_token after enrolling (closes enrollment); rotate session_key to revoke
+# every enrolled browser. The calendar is the real Google Calendar secret iCal
+# feed; its URL is a credential and never reaches logs.
 #
 # MANUAL PREREQUISITES (before the GitRepo is applied):
+#   Secret `tesladash` (never in git), keys ics_url / session_key / enroll_token:
+#   kubectl --context sdf1 -n tesla-dash create secret generic tesladash \
+#     --from-literal=ics_url="$(tr -d '[:space:]' < ~/Developer/keys/google/rick.ical)" \
+#     --from-literal=session_key="$(openssl rand -hex 32)" \
+#     --from-literal=enroll_token="$(openssl rand -hex 5)"
+#   (10 hex chars: typed by hand on the car's screen; single use.)
 #   kubectl --context sdf1 create namespace tesla-dash
 #   kubectl --context sdf1 label namespace tesla-dash \
 #     pod-security.kubernetes.io/enforce=restricted
