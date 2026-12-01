@@ -2,11 +2,13 @@
 #
 # TO CHANGE HER PERSONALITY: edit SOUL.md, commit, push to main. Nothing else.
 #
-# The generator names the ConfigMap gwen-persona-<hash of its content> and
-# rewrites the reference in the Deployment to match, so a changed SOUL.md is a
-# changed pod template: Fleet rolls the pod and the service reads the new file
-# at start. No image build, no tag bump, no manual restart. Fleet removes the
-# ConfigMap with the old hash in the same sync.
+# She picks it up on her next turn; no restart.
+#
+# The ConfigMap keeps its name (disableNameSuffixHash), so a changed SOUL.md
+# updates it in place and the pod template does not change: Fleet does not
+# roll the pod. The kubelet refreshes the mounted file within about a minute
+# and gwen (0.9.5+) reads it again at the start of her next turn. A run in
+# progress keeps the persona it started with. Log line: "reloaded".
 #
 # Fleet runs kustomize because this file exists; it lists every manifest in
 # the bundle, so a new manifest in this directory must be added to `resources`.
@@ -18,16 +20,23 @@ resources:
 configMapGenerator:
 - name: gwen-persona
   namespace: buzz
+  options:
+    disableNameSuffixHash: true
   files:
   - SOUL.md
 # Her skills, the same way: one ConfigMap generated from the skill-*.md files
 # in this directory, mounted at /skills. TO CHANGE A SKILL: edit its file,
 # commit, push to main. TO ADD ONE: add skill-<name>.md and a line below of the
-# form `<name>.md=skill-<name>.md`. The pod rolls by itself. The file format is
+# form `<name>.md=skill-<name>.md`. She picks it up on her next
+# turn; no restart. A skill file with a mistake keeps its last good version
+# until it is fixed. A new `bearer=` env var still needs the Secret and a
+# restart. The file format is
 # at the top of src/skills.ts in darthzen/gwen. The files sit beside this one
 # because Fleet's kustomize refuses a file in a subdirectory.
 - name: gwen-skills
   namespace: buzz
+  options:
+    disableNameSuffixHash: true
   files:
   - build-image.md=skill-build-image.md
   - github.md=skill-github.md
@@ -35,6 +44,20 @@ configMapGenerator:
   - model-hosting.md=skill-model-hosting.md
   - documents.md=skill-documents.md
   - google-workspace.md=skill-google-workspace.md
+  - gmail-read.md=skill-gmail-read.md
+  - gmail-send.md=skill-gmail-send.md
+  - gmail-labels.md=skill-gmail-labels.md
+  - google-calendar.md=skill-google-calendar.md
+  - google-calendar-extras.md=skill-google-calendar-extras.md
+  - google-drive-read.md=skill-google-drive-read.md
+  - google-drive-write.md=skill-google-drive-write.md
+  - google-docs-read.md=skill-google-docs-read.md
+  - google-docs-write.md=skill-google-docs-write.md
+  - google-docs-format.md=skill-google-docs-format.md
+  - google-docs-batch.md=skill-google-docs-batch.md
+  - google-sheets.md=skill-google-sheets.md
+  - google-sheets-format.md=skill-google-sheets-format.md
+  - google-slides.md=skill-google-slides.md
   - calendar.md=skill-calendar.md
   - email-triage.md=skill-email-triage.md
   - daily-briefing.md=skill-daily-briefing.md

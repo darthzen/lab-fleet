@@ -16,7 +16,7 @@ The prompt to store:
 
 Procedure when it fires:
 
-1. Load the google-workspace skill.
+1. Load the google-calendar skill and the gmail-read skill. No other Google skill.
 2. **Today.** `get_events` for today on `rick@theashfords.org` in America/Chicago. List each event with its time and location. If there are none, the section says "nothing".
 3. **Needs you.** Per the email-triage sort, find unread inbox mail from the last 24 hours that needs Rick's reply. At most five. One bullet each: sender — what they want — deadline if any.
 4. **Tasks.** Tasks due today or overdue. Once a todoist skill exists, use it. Until then, this section says "Todoist not connected yet".

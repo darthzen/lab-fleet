@@ -6,7 +6,7 @@
 #
 # PERSONA. Her system prompt is SOUL.md in this directory, mounted from a
 # generated ConfigMap. To change her personality, edit SOUL.md and push; the
-# pod rolls by itself. See kustomization.yaml. This is the only copy: the
+# she reads it on her next turn, no restart (0.9.5). See kustomization.yaml. This is the only copy: the
 # service repo holds a pointer to this file (persona/README.txt) and the
 # service refuses to start without GWEN_PERSONA_FILE.
 #
@@ -151,7 +151,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: gwen
-        image: registry.ash4d.com/ash4d-lab/gwen:0.9.4
+        image: registry.ash4d.com/ash4d-lab/gwen:0.9.5
         imagePullPolicy: IfNotPresent
         env:
         # Telegram added 2026-11-22 (Rick): the Buzz iPhone app has no push for
@@ -271,7 +271,7 @@ spec:
           items:
           - key: id_ed25519
             path: id_ed25519
-      # kustomize appends the content hash to this name.
+      # Fixed name (disableNameSuffixHash): updated in place, no pod roll.
       - name: persona
         configMap:
           name: gwen-persona
