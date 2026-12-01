@@ -1,0 +1,95 @@
+# Clockwork chart values. These defaults ARE the sdf1 deployment; there is no
+# separate lab values file.
+
+image:
+  repository: registry.ash4d.com/ash4d-lab/clockwork
+  # Set to the tag lab-image-build pushed. 0.1.0 is the expected first build,
+  # not a tag that exists yet.
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets:
+  - name: harbor-pull
+
+# Replicas need no coordination (spec 13.9): migrations take an advisory lock
+# and both background jobs are row-locked. correctDrift is on, so change this
+# here, never with `kubectl scale`.
+replicas: 1
+
+# Hand-made Secret, never in git (this repo is public). Every key in it becomes
+# an environment variable of the app. Keys the chart knows:
+#   POSTGRES_PASSWORD             required while postgres.enabled
+#   CLOCKWORK_DATABASE_URL        required when postgres.enabled is false
+#   CLOCKWORK_BOOTSTRAP_EMAIL     first owner; read only while no user exists
+#   CLOCKWORK_BOOTSTRAP_PASSWORD
+#   CLOCKWORK_PROVIDER_KEY_<NAME> one per provider endpoint (spec 13.4); add a
+#                                 key and restart the Deployment, no chart change
+existingSecret: clockwork
+
+# Non-secret CLOCKWORK_* settings (spec 13.4). Anything omitted keeps the
+# application default. CLOCKWORK_COOKIE_SECURE is set from ingress.tls and
+# CLOCKWORK_DATABASE_URL from the postgres block; do not repeat them here.
+env:
+  CLOCKWORK_LOG_LEVEL: info
+  # CLOCKWORK_SESSION_TTL_HOURS: "168"
+  # CLOCKWORK_HEARTBEAT_TIMEOUT_SECONDS: "120"
+  # CLOCKWORK_SWEEP_INTERVAL_SECONDS: "15"
+  # CLOCKWORK_VERIFY_INTERVAL_SECONDS: "5"
+  # CLOCKWORK_JOBS_ENABLED: "true"
+  # CLOCKWORK_DB_POOL_MAX: "10"
+
+service:
+  port: 8080
+
+ingress:
+  enabled: true
+  className: traefik
+  host: clockwork.ash4d.com
+  tls: true
+  clusterIssuer: letsencrypt-dns
+  tlsSecretName: clockwork-ash4d-tls
+  annotations: {}
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+
+# The image runs as UID 1000 (spec 13.8).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+nodeSelector: {}
+tolerations: []
+
+postgres:
+  # false = bring your own database: put CLOCKWORK_DATABASE_URL in the Secret.
+  enabled: true
+  # Clockwork needs PostgreSQL 16 or newer; its tests run against 17.
+  image: docker.io/library/postgres:17.12
+  database: clockwork
+  username: clockwork
+  storage:
+    # Always explicit: sdf1 has two default StorageClasses. `freezer` is
+    # Longhorn, 1 replica, Retain; the default Longhorn disk is over-provisioned.
+    storageClassName: freezer
+    size: 10Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi

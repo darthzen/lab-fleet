@@ -1,0 +1,23 @@
+# Clockwork — ticketing and run tracking for AI agents. FRESH INSTALL, not an
+# adoption; first in-repo Helm chart (30-clockwork is the chart itself).
+#
+# NOT APPLIED as of 2026-12-01: the image does not exist until Clockwork's
+# WP-16 lands. Prerequisites (image, Secret `clockwork`, `harbor-pull`, DNS)
+# are listed in 30-clockwork/fleet.yaml.
+apiVersion: fleet.cattle.io/v1alpha1
+kind: GitRepo
+metadata:
+  name: lab-clockwork
+  namespace: fleet-default
+spec:
+  repo: https://github.com/darthzen/lab-fleet
+  branch: main
+  pollingInterval: 60s
+  paths:
+    - 30-clockwork
+  targets:
+    - clusterSelector:
+        matchLabels:
+          ash4d-lab: ""
+  correctDrift:
+    enabled: true
