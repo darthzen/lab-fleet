@@ -28,7 +28,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: tesladash
-          image: registry.ash4d.com/ash4d-lab/tesladash:0.1.2
+          image: registry.ash4d.com/ash4d-lab/tesladash:0.1.3
           imagePullPolicy: IfNotPresent
           env:
             # Round Rock / Pflugerville, TX (NWS grid EWX 161,100).
