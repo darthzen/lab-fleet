@@ -64,6 +64,7 @@ adopted, rolled back, or paused independently of every other.
 | `lab-firecrawl` | `firecrawl` | `25-firecrawl` | med — **fresh install, not an adoption**; needs `firecrawl-nuq-postgres` Secret + DNS |
 | `lab-searxng` | `searxng` | `27-searxng` | low — **fresh install**; needs `searxng-secret` Secret + DNS |
 | `lab-clockwork` | `clockwork` | `30-clockwork` (in-repo Helm chart) | low — **fresh install, NOT APPLIED yet** (image arrives with Clockwork WP-16); needs `clockwork` + `harbor-pull` Secrets + DNS |
+| `lab-tesla-dash` | `tesla-dash` | `31-tesla-dash` | low — **fresh install**; stateless; needs namespace + `harbor-pull` Secret + DNS, and a cloudflared restart to pick up its tunnel rule |
 | `lab-kubevirt` | `kubevirt` | `28-kubevirt/operator`, then `28-kubevirt/cr` (siblings) | med — **fresh install**; owns the KubeVirt CRD, never remove a path |
 | `lab-cdi` | `cdi` | `29-cdi/operator`, then `29-cdi/cr` (siblings) | med — **fresh install**; owns the CDI CRD, never remove a path |
 | `lab-metallb-system` | `metallb-system` | `01-networking` — then patch in `01-networking/pools` | med–high |
