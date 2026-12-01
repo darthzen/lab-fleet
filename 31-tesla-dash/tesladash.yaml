@@ -24,11 +24,12 @@ spec:
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
+        fsGroup: 10001    # Secret files are 0440; without this the app cannot read them
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: tesladash
-          image: registry.ash4d.com/ash4d-lab/tesladash:0.1.5
+          image: registry.ash4d.com/ash4d-lab/tesladash:0.1.6
           imagePullPolicy: IfNotPresent
           env:
             # Round Rock / Pflugerville, TX (NWS grid EWX 161,100).
@@ -38,6 +39,13 @@ spec:
               value: "-97.62"
             - name: TESLADASH_TZ
               value: America/Chicago
+            # Secret `tesladash` (out-of-band, see fleet.yaml), mounted as files.
+            - name: TESLADASH_ICS_URL_FILE
+              value: /etc/tesladash/ics_url
+            - name: TESLADASH_SESSION_KEY_FILE
+              value: /etc/tesladash/session_key
+            - name: TESLADASH_ENROLL_TOKEN_FILE
+              value: /etc/tesladash/enroll_token
           ports:
             - containerPort: 8080
               name: http
@@ -67,11 +75,18 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: secrets
+              mountPath: /etc/tesladash
+              readOnly: true
       imagePullSecrets:
         - name: harbor-pull
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: secrets
+          secret:
+            secretName: tesladash
+            defaultMode: 0440
 ---
 apiVersion: v1
 kind: Service
