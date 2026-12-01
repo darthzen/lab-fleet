@@ -1,4 +1,4 @@
-# Gwen's identity in the cluster, used by kubectl on her VM (gwen-sandbox).
+# Gwen's identity in the cluster, used by kubectl on her machine (gwen-sandbox).
 #
 # Rick's decision, 2026-11-23: Gwen gets cluster-admin, and she reaches the
 # cluster with kubectl from her own machine through her sandbox_run tool. No
@@ -10,14 +10,13 @@
 # or a read of a Secret is not undone.
 #
 # HOW IT IS WIRED. The token Secret below is a long-lived ServiceAccount token
-# (it does not expire). Its value is in ~/.kube/config on the VM, mode 0600,
-# with the API server at https://kubernetes.default.svc.cluster.local and the
-# cluster CA. Nothing else holds a copy.
+# (it does not expire). Its value is in ~/.kube/config on her machine, mode
+# 0600, with the API server at https://127.0.0.1:6443 and the cluster CA. Nothing else holds a copy.
 #
 # TO TAKE THE ACCESS AWAY: delete the ClusterRoleBinding (she keeps a valid
 # login with no rights), or delete the Secret `gwen-token` (the token stops
 # working at once). To rotate: delete the Secret, let Fleet recreate it, and
-# put the new value in the kubeconfig on the VM:
+# put the new value in the kubeconfig on her machine:
 #   kubectl -n buzz get secret gwen-token -o jsonpath='{.data.token}' | base64 -d
 #
 # To narrow her instead, replace `cluster-admin` below with `view` (read-only,
