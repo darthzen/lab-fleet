@@ -1,0 +1,29 @@
+# Fleet GitRepo — tesla-dash namespace.
+#
+# Fleet GitRepo CUSTOM RESOURCE on the RANCHER CONTROLLER (context `rancher`):
+#
+#   kubectl --context rancher apply -f 14-cluster-mgmt/gitrepos/lab-tesla-dash.yaml
+#
+# One GitRepo per namespace — see gitrepos/README.md.
+#
+# FRESH INSTALL (2026-12-01), single path, nothing to adopt. Prerequisites
+# (namespace, harbor-pull Secret, DNS) are in 31-tesla-dash/fleet.yaml.
+#
+# 🔴 Do NOT roll back by removing the path once synced; use spec.paused.
+apiVersion: fleet.cattle.io/v1alpha1
+kind: GitRepo
+metadata:
+  name: lab-tesla-dash
+  namespace: fleet-default
+spec:
+  repo: https://github.com/darthzen/lab-fleet
+  branch: main
+  pollingInterval: 60s
+  paths:
+    - 31-tesla-dash
+  targets:
+    - clusterSelector:
+        matchLabels:
+          ash4d-lab: ""
+  correctDrift:
+    enabled: true

@@ -26,4 +26,9 @@ data:
       # bundle's fleet.yaml. Routed via Traefik's Ingress like buzz.
       - hostname: jev-mcp.ash4d.com
         service: http://traefik.kube-system.svc.cluster.local:80
+      # tesla-dash (31-tesla-dash): straight to the ClusterIP Service, no
+      # Traefik and no LAN name, so the tunnel is its only way in. No Access
+      # yet (the car must load it login-free); see that bundle's fleet.yaml.
+      - hostname: tesladash.ash4d.com
+        service: http://tesladash.tesla-dash.svc.cluster.local:8080
       - service: http_status:404

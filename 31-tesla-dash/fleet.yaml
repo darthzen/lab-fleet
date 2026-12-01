@@ -1,0 +1,40 @@
+# Fleet bundle — tesla-dash (raw manifests): a one-page calendar / weather /
+# radar dashboard for the Tesla in-car browser, plus two browser probes.
+#
+# Source and image: github.com/darthzen/tesladash, built in-cluster by the
+# lab-image-build skill (kaniko -> Harbor). Base is SUSE BCI Python.
+#
+#   /         dashboard (mock calendar in v1, NWS weather, RainViewer radar)
+#   /screen   viewport-measuring page for photographing split/expanded views
+#   /probe    ~115 browser capability checks; results at /api/probe/results.
+#             /probe?monitor=1 posts a heartbeat a minute (is the browser alive
+#             and online while driving?); read at /api/probe/heartbeats.
+#
+# EXPOSURE: tesladash.ash4d.com, proxied CNAME -> the ash4d-home tunnel
+# (23-cloudflare-tunnel) -> cloudflared -> this Service DIRECTLY, not via
+# Traefik. There is no Ingress and no LAN hostname, so the tunnel is the only
+# way in. NO Cloudflare Access yet, deliberately: the car's browser must load
+# it with no login, and v1 serves only a mock calendar and public weather.
+# Put Access (or a path secret, as jev-mcp does) in front BEFORE the real
+# calendar is wired in. Until then /api/probe accepts unauthenticated POSTs
+# (size-capped, in-memory ring buffers, nothing persisted).
+#
+# MANUAL PREREQUISITES (before the GitRepo is applied):
+#   kubectl --context sdf1 create namespace tesla-dash
+#   kubectl --context sdf1 label namespace tesla-dash \
+#     pod-security.kubernetes.io/enforce=restricted
+#   kubectl --context sdf1 -n ai get secret harbor-pull -o json \
+#     | jq '{apiVersion,kind,type,data,metadata:{name:.metadata.name,namespace:"tesla-dash"}}' \
+#     | kubectl --context sdf1 apply -f -
+#   DNS: tesladash.ash4d.com CNAME a7ac2482-e55f-49ea-a352-0028a54748c3.cfargotunnel.com,
+#   proxied (orange cloud). Lives in Cloudflare, not in this repo.
+# Then:
+#   kubectl --context rancher apply -f 14-cluster-mgmt/gitrepos/lab-tesla-dash.yaml
+#
+# STATE: none. Probe results and heartbeats are in memory and also logged as
+# PROBE / HEARTBEAT lines (kubectl -n tesla-dash logs deploy/tesladash).
+#
+# REMOVE: pause first (spec.paused on lab-tesla-dash), or delete the GitRepo
+# to uninstall everything Fleet created here; then drop the tunnel ingress rule
+# and the DNS record.
+defaultNamespace: tesla-dash
