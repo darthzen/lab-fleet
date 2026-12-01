@@ -4,7 +4,8 @@
 # Source and image: github.com/darthzen/tesladash, built in-cluster by the
 # lab-image-build skill (kaniko -> Harbor). Base is SUSE BCI Python.
 #
-#   /         dashboard (mock calendar in v1, NWS weather, RainViewer radar)
+#   /         dashboard (mock calendar in v1, NWS weather, RainViewer radar,
+#             Spurs tile from ESPN's public schedule API)
 #   /screen   viewport-measuring page for photographing split/expanded views
 #   /probe    ~115 browser capability checks; results at /api/probe/results.
 #             /probe?monitor=1 posts a heartbeat a minute (is the browser alive

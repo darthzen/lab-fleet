@@ -102,7 +102,7 @@ flowchart TD
 | 27 | SearXNG metasearch — search backend for Hermes and Firecrawl (LAN-only) | docker.io/searxng/searxng | 2026.10.28-c360868e5 |
 | 28 | KubeVirt — virtual machines as pods (first user: Gwen's sandbox VM) | raw manifests (upstream release assets, vendored) | v1.10.0 |
 | 29 | CDI (Containerized Data Importer) — imports OS images onto PVCs for KubeVirt | raw manifests (upstream release assets, vendored) | v1.66.1 |
-| 31 | tesla-dash — calendar / weather / radar dashboard for the Tesla in-car browser, on the Cloudflare tunnel | raw manifests + in-house image ([darthzen/tesladash](https://github.com/darthzen/tesladash)) | 0.1.3 (Harbor) |
+| 31 | tesla-dash — calendar / weather / radar dashboard for the Tesla in-car browser, on the Cloudflare tunnel | raw manifests + in-house image ([darthzen/tesladash](https://github.com/darthzen/tesladash)) | 0.1.4 (Harbor) |
 
 ### Directory numbers 15+ are append-order, not install-order
 
