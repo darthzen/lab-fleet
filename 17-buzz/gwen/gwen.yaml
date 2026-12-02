@@ -44,7 +44,7 @@
 # llama-server (../../26-llama-server). Since gwen 0.10.0 switching is done
 # with MODEL PROFILES, not by editing the env vars below: the ConfigMap
 # gwen-profiles (bottom of this file) holds one env file per profile
-# (openrouter.env, local.env), and /profile <name> in Telegram (or
+# (openrouter.env, local.env, openuncensored.env), and /profile <name> in Telegram (or
 # `node dist/profile-cli.js set <name>` via kubectl exec) writes the selector
 # /data/model-profile; Gwen drains and restarts on the new profile. The
 # GWEN_FRONT_MODEL below stays as the fallback for when no profile is active.
@@ -311,13 +311,30 @@ metadata:
   labels:
     app: gwen
 data:
+  # GWEN_FRONT_API_KEY comes from Secret gwen (envFrom) and is the
+  # OpenUncensored key; a profile cannot carry a secret, since this ConfigMap is
+  # in a public repo. It is only sent when GWEN_FRONT_BASE_URL is set, so every
+  # other profile blanks it: the key never reaches llama-server.
   openrouter.env: |
     # Today's setup: OpenRouter preset gwen-front (v19 = qwen/qwen3.8-omni-flash, 2026-12-01).
     GWEN_FRONT_MODEL=@preset/gwen-front
     GWEN_FRONT_BASE_URL=
+    GWEN_FRONT_API_KEY=
     GWEN_FRONT_TEMPERATURE=
   local.env: |
     # Local model on ai/llama-server. Needs llama-server at 1 replica.
     GWEN_FRONT_MODEL=qwen3.8-27b-uncensored
     GWEN_FRONT_BASE_URL=http://llama-server.ai.svc.cluster.local:8080/v1
+    GWEN_FRONT_API_KEY=
+    GWEN_FRONT_TEMPERATURE=0.8
+  openuncensored.env: |
+    # OpenUncensored (OpenAI-compatible; Gwen's client calls its /v1/responses).
+    # Key: GWEN_FRONT_API_KEY from Secret gwen (keys/openuncensored/api.key).
+    # PROVISIONAL model, pending a Book 1 extraction A/B (Rick, 2026-12-02):
+    # deepseek-v4.1-flash-1017-uncensored, top OpenUncensored score 81.0,
+    # $0.28/$1.12 per M, 1M context. Tool calls verified live 2026-12-02.
+    # No reasoning field beyond the service default (effort none).
+    # Research stays on OpenRouter (no GWEN_RESEARCH_* here).
+    GWEN_FRONT_MODEL=deepseek-v4.1-flash-1017-uncensored
+    GWEN_FRONT_BASE_URL=https://api.openuncensored.com/v1
     GWEN_FRONT_TEMPERATURE=0.8
