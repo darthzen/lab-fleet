@@ -1,0 +1,167 @@
+# pipeline-mcp — Alice's pipeline MCP server. One pod, one Service, one
+# ServiceAccount with narrow RBAC in namespaces ai and buzz. No ClusterRole,
+# no cluster-admin.
+#
+# The ServiceAccount is mounted into the pod (automountServiceAccountToken is
+# true by default here — the container needs it for in-cluster config).
+#
+# RBAC:
+#   ai:   get+patch deployments/scale (llama-server, comfyui), get deployments
+#   buzz: get deployments (gwen), list pods, create+get pods/exec
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pipeline-mcp
+  namespace: concierge
+  labels:
+    app: pipeline-mcp
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pipeline-mcp-ai
+  namespace: ai
+  labels:
+    app: pipeline-mcp
+rules:
+- apiGroups: ["apps"]
+  resources: ["deployments/scale"]
+  verbs: ["get", "patch"]
+  resourceNames: ["llama-server", "comfyui"]
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get"]
+  resourceNames: ["llama-server", "comfyui"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pipeline-mcp-ai
+  namespace: ai
+  labels:
+    app: pipeline-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pipeline-mcp-ai
+subjects:
+- kind: ServiceAccount
+  name: pipeline-mcp
+  namespace: concierge
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pipeline-mcp-buzz
+  namespace: buzz
+  labels:
+    app: pipeline-mcp
+rules:
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get"]
+  resourceNames: ["gwen"]
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["list"]
+- apiGroups: [""]
+  resources: ["pods/exec"]
+  verbs: ["create", "get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pipeline-mcp-buzz
+  namespace: buzz
+  labels:
+    app: pipeline-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pipeline-mcp-buzz
+subjects:
+- kind: ServiceAccount
+  name: pipeline-mcp
+  namespace: concierge
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pipeline-mcp
+  namespace: concierge
+  labels:
+    app: pipeline-mcp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: pipeline-mcp
+  template:
+    metadata:
+      labels:
+        app: pipeline-mcp
+    spec:
+      serviceAccountName: pipeline-mcp
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 10
+      imagePullSecrets:
+      - name: harbor-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: pipeline-mcp
+        image: registry.ash4d.com/ash4d-lab/pipeline-mcp:0.1.0
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8080
+          name: http
+        envFrom:
+        - secretRef:
+            name: pipeline-mcp
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          initialDelaySeconds: 3
+          periodSeconds: 10
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests: {cpu: 25m, memory: 64Mi}
+          limits: {cpu: "1", memory: 256Mi}
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: tmp
+        emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pipeline-mcp
+  namespace: concierge
+  labels:
+    app: pipeline-mcp
+spec:
+  selector:
+    app: pipeline-mcp
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http

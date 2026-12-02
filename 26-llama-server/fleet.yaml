@@ -8,6 +8,12 @@
 # Model files are a hostPath on the 9100 PRO NVMe (/var/lib/models), not a
 # Longhorn PVC: Flash-Next's n-gram table is memory-mapped and read by 4 KiB
 # page, so the store has to sit on a disk that does random reads well.
+#
+# REPLICA OWNERSHIP (WP-02, 2026-12-02): Alice, through pipeline-mcp, now
+# owns the replica count at run time. The value in git (llama-server.yaml)
+# is the count on first install only; diff.comparePatches below tells Fleet
+# to ignore /spec/replicas so a `kubectl scale` or Alice's patch does not
+# count as drift.
 defaultNamespace: ai
 
 # Raw-manifest bundle, but Fleet still deploys it via Helm internally — so
@@ -17,3 +23,12 @@ defaultNamespace: ai
 # after a manual `kubectl apply`.)
 helm:
   takeOwnership: true
+diff:
+  comparePatches:
+  - group: apps
+    version: v1
+    kind: Deployment
+    name: llama-server
+    namespace: ai
+    jsonPointers:
+    - /spec/replicas

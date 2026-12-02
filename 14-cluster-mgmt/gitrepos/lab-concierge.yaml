@@ -1,0 +1,21 @@
+# Concierge — Alice, the Tapestry pipeline coordinator. FRESH INSTALL, not an
+# adoption; raw manifests through kustomize (32-concierge).
+#
+# Prerequisites are listed in 32-concierge/fleet.yaml.
+apiVersion: fleet.cattle.io/v1alpha1
+kind: GitRepo
+metadata:
+  name: lab-concierge
+  namespace: fleet-default
+spec:
+  repo: https://github.com/darthzen/lab-fleet
+  branch: main
+  pollingInterval: 60s
+  paths:
+    - 32-concierge
+  targets:
+    - clusterSelector:
+        matchLabels:
+          ash4d-lab: ""
+  correctDrift:
+    enabled: true

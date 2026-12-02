@@ -1,0 +1,25 @@
+# Fleet bundle — Alice, the Tapestry pipeline coordinator (namespace concierge).
+# Raw manifests through kustomize; kustomization.yaml generates her persona
+# and skills ConfigMaps from SOUL.md and pipeline.md.
+#
+# She is a second instance of the gwen service (github.com/darthzen/gwen),
+# talking to Rick in Telegram. She acts only through the `pipeline` skill,
+# which speaks to the pipeline-mcp server in this same namespace. She never
+# reads or repeats book text: the pipeline's content stays in Clockwork.
+#
+# Sibling of 17-buzz/gwen. The GitRepo that deploys this folder is
+# 14-cluster-mgmt/gitrepos/lab-concierge.yaml.
+#
+# PREREQUISITES, all out of band (in the order they are done):
+#   1. Create the Clockwork agent `alice` and her token, stored in
+#      ~/Developer/keys/clockwork/alice.token.
+#   2. Generate ~/Developer/keys/concierge/pipeline-mcp.token.
+#   3. Create the namespace `concierge`, then the Secrets `alice`,
+#      `pipeline-mcp` and `harbor-pull` in it, from the key files
+#      (see the two *.secret.example.yaml.txt files in this directory).
+#   4. After the merge, run:
+#      kubectl --context rancher apply -f 14-cluster-mgmt/gitrepos/lab-concierge.yaml
+defaultNamespace: concierge
+
+helm:
+  takeOwnership: true
