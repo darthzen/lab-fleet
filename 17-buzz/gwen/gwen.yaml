@@ -33,19 +33,22 @@
 # zdr: true and data_collection: deny. A model named by plain slug gets that
 # same policy from the service's own code (src/openrouter.ts). Either way a
 # non-ZDR endpoint is never used.
-#   @preset/gwen-front   (v14, 2026-12-01) cognitivecomputations/
-#                        dolphin-mistral-24b-venice-edition, sort throughput,
-#                        temperature 0.8, reasoning medium
+#   @preset/gwen-front   (v19, 2026-12-01) qwen/qwen3.8-omni-flash,
+#                        sort throughput, temperature 0.8, reasoning medium
 # Changing a preset's model is a dashboard edit with no redeploy. Presets are
 # created in the dashboard or with a management key, never with the inference
 # key in the Secret.
 #
-# FRONT MODEL IS ON OPENROUTER again since 2026-12-01 (Rick): @preset/gwen-front.
+# FRONT MODEL IS ON OPENROUTER since 2026-12-01 (Rick): @preset/gwen-front.
 # From 2026-11-23 to 2026-12-01 it was the uncensored Qwen 27B on our own
-# llama-server (../../26-llama-server). To go local again: set GWEN_FRONT_MODEL
-# to "qwen3.8-27b-uncensored", GWEN_FRONT_BASE_URL to
-# "http://llama-server.ai.svc.cluster.local:8080/v1" and GWEN_FRONT_TEMPERATURE
-# to "0.8". Nothing else changes.
+# llama-server (../../26-llama-server). Since gwen 0.10.0 switching is done
+# with MODEL PROFILES, not by editing the env vars below: the ConfigMap
+# gwen-profiles (bottom of this file) holds one env file per profile
+# (openrouter.env, local.env), and /profile <name> in Telegram (or
+# `node dist/profile-cli.js set <name>` via kubectl exec) writes the selector
+# /data/model-profile; Gwen drains and restarts on the new profile. The
+# GWEN_FRONT_MODEL below stays as the fallback for when no profile is active.
+# See the "Model profiles" section of README.md in darthzen/gwen.
 #
 # STATE. /data (PVC gwen-data) holds conversation history and research job
 # records as plain JSON files, so a restart keeps both: a job that was running
@@ -154,7 +157,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: gwen
-        image: registry.ash4d.com/ash4d-lab/gwen:0.9.5
+        image: registry.ash4d.com/ash4d-lab/gwen:0.10.0
         imagePullPolicy: IfNotPresent
         env:
         # Telegram added 2026-11-22 (Rick): the Buzz iPhone app has no push for
@@ -181,6 +184,13 @@ spec:
         # temperature and reasoning come from the preset.
         - name: GWEN_FRONT_MODEL
           value: "@preset/gwen-front"
+        # Model profiles (0.10.0, WP-01): the dir of env files mounted from
+        # ConfigMap gwen-profiles below, and the selector file on the /data
+        # PVC. With a profile active its keys override the env vars above.
+        - name: GWEN_PROFILES_DIR
+          value: /etc/gwen/profiles
+        - name: GWEN_PROFILE_FILE
+          value: /data/model-profile
         # No GWEN_FRONT_EFFORT (Rick, 2026-11-23): reasoning is set in the
         # preset. From 0.7.1 the service sends no reasoning field for a preset
         # unless this variable is set; a value set here wins over the preset.
@@ -256,6 +266,9 @@ spec:
         - name: skills
           mountPath: /skills
           readOnly: true
+        - name: profiles
+          mountPath: /etc/gwen/profiles
+          readOnly: true
       volumes:
       - name: data
         persistentVolumeClaim:
@@ -278,3 +291,33 @@ spec:
       - name: skills
         configMap:
           name: gwen-skills
+      - name: profiles
+        configMap:
+          name: gwen-profiles
+---
+# MODEL PROFILES (WP-01, gwen 0.10.0). One env file per front/research setup;
+# keys GWEN_FRONT_* and GWEN_RESEARCH_* only. The active one is named by the
+# selector file /data/model-profile on the PVC; switch it with /profile <name>
+# in Telegram or `node dist/profile-cli.js set <name>` (kubectl exec). A
+# changed selector drains the running turn and restarts the model in up to
+# 120 s; a redeployed ConfigMap alone does not restart the pod (fixed name,
+# disableNameSuffixHash, same as persona and skills above). Updating a profile
+# body takes effect on the next switch. README "Model profiles" in darthzen/gwen.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gwen-profiles
+  namespace: buzz
+  labels:
+    app: gwen
+data:
+  openrouter.env: |
+    # Today's setup: OpenRouter preset gwen-front (v19 = qwen/qwen3.8-omni-flash, 2026-12-01).
+    GWEN_FRONT_MODEL=@preset/gwen-front
+    GWEN_FRONT_BASE_URL=
+    GWEN_FRONT_TEMPERATURE=
+  local.env: |
+    # Local model on ai/llama-server. Needs llama-server at 1 replica.
+    GWEN_FRONT_MODEL=qwen3.8-27b-uncensored
+    GWEN_FRONT_BASE_URL=http://llama-server.ai.svc.cluster.local:8080/v1
+    GWEN_FRONT_TEMPERATURE=0.8
