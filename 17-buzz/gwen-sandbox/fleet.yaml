@@ -30,8 +30,12 @@
 #     search domains, then Tailscale DNS, so *.svc.cluster.local still works.
 #     ResolvConf=off in the .nspawn file keeps nspawn from replacing it.
 #   - ~/.kube/config there talks to https://127.0.0.1:6443.
-#   - Rick's Dropbox is bind-mounted read-write at /dropbox (root-owned; write
-#     with sudo). The NFS export the VM used was removed.
+#   - Rick's Dropbox is bind-mounted read-write at /dropbox. Files are owned by
+#     root (the host's Dropbox client runs as root); uid 1000 (gwen here,
+#     rashford on the host) has rwx through a recursive + default ACL set on
+#     the host on 2026-12-01: setfacl -R -m u:1000:rwX -m d:u:1000:rwX
+#     /data/dropbox (undo: setfacl -R -b /data/dropbox). Host state, not in git.
+#     The NFS export the VM used was removed.
 #   - NetworkManager, chronyd, auditd and cloud-init are masked/disabled: on
 #     the host network NetworkManager would manage sdf1's own NICs.
 #
