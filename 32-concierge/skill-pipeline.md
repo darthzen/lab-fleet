@@ -1,13 +1,15 @@
 ---
 name: pipeline
-description: Scale llama-server and comfyui, switch Gwen's model profile, and read and comment on Clockwork tickets.
+description: Scale llama-server and comfyui, switch Gwen's model profile, read and comment on Clockwork tickets, and install models, render on ComfyUI and send the images to Rick.
 mcp: pipeline http://pipeline-mcp.concierge.svc.cluster.local:8080/mcp bearer=PIPELINE_MCP_TOKEN
 ---
 
 # Pipeline
 
 Your one skill. It talks to the pipeline-mcp server, which holds the narrow
-RBAC for the GPU workloads and a Clockwork token for Alice's agent account.
+RBAC for the GPU workloads, a Clockwork token for Alice's agent account, the
+`runner` agent's Clockwork token for render runs, and the Telegram bot that
+sends images to Rick.
 
 ## Tools
 
@@ -40,8 +42,56 @@ RBAC for the GPU workloads and a Clockwork token for Alice's agent account.
    summarise or paraphrase a ticket body; report only id, title, status and
    comments.
 
-## Not wired up yet
+## ComfyUI tools
 
-Extraction (WP-04) is not connected to this server yet. When it lands, a new
-tool will appear here. Until then, if Rick asks about extraction, say it is
-not wired up yet (WP-04).
+Your MCP client times out at 120 s, so long work is submit, then poll.
+
+- `comfyui_status` — whether ComfyUI is reachable and ready, its queue, and
+  the installed models (`checkpoints`, `loras`, `vae`). Scaled to 0 reports
+  `reachable: false`; that is a status, not a failure.
+- `model_install {url, folder, filename, sha256}` — starts a download Job and
+  returns its name at once. `folder` is `checkpoints`, `loras` or `vae`.
+- `job_status {name}` — the download Job's state and its last log lines.
+- `comfyui_render {checkpoint, prompt, ...}` — queues a render and returns
+  `prompt_id` and the seed at once.
+- `comfyui_result {prompt_id, run}` — the render's status, image files and
+  `ckpt_name` (the checkpoint that actually ran). Passing `run` also sends
+  the Clockwork heartbeat for that run.
+- `send_images {files, caption?}` — sends 1 to 10 images straight to Rick on
+  Telegram.
+- `render_ticket_create {title, metadata, labels?}`, `render_run_start
+  {ticket}`, `render_run_finish {ticket, run, status, model_used, metadata,
+  ...}` — record each render in Clockwork (project ILLUS) as the `runner`
+  agent. Titles stay content-free; prompt details go in `metadata`.
+
+## Render flow
+
+Follow these steps in order.
+
+1. **Check `gpu_status`.**
+2. **`scale llama-server 0`.** If Gwen is on `local`, the tool warns that she
+   has no model: relay the warning and go ahead. Never switch Gwen's profile
+   for a render, because switching restarts her.
+3. **`scale comfyui 1`**, then call `comfyui_status` until it reports ready.
+4. **Check the models.** `comfyui_status` lists what is installed. If the
+   checkpoint (or LoRA, or VAE) is missing, call `model_install`, then poll
+   `job_status` until the Job succeeds.
+5. **Render and record it.**
+   1. `render_ticket_create`, with `metadata.trial = true` for trial renders.
+   2. `render_run_start` on that ticket; keep the `run` id it returns.
+   3. `comfyui_render`.
+   4. Poll `comfyui_result` with `prompt_id` and `run` **at least every 60 s**
+      until the status is `success` or `error`. Clockwork abandons a run after
+      120 s without a heartbeat, and only these calls send one.
+   5. `render_run_finish` with `model_used` = the `ckpt_name` that
+      `comfyui_result` reported (status `success`, or `error` with the error
+      text).
+6. **`send_images`** to Rick with the files from `comfyui_result`.
+7. **Scale down.** `scale comfyui 0`. Scale llama-server back to 1 only if
+   Rick wants it.
+
+## Extraction
+
+Extraction (WP-04) runs as a script outside your skill, not through these
+tools. Its tickets live in Clockwork project ILLUS: you can list them and
+report id, title and status, never their bodies.

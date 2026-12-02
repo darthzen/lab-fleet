@@ -6,8 +6,15 @@
 # true by default here — the container needs it for in-cluster config).
 #
 # RBAC:
-#   ai:   get+patch deployments/scale (llama-server, comfyui), get deployments
+#   ai:   get+patch deployments/scale (llama-server, comfyui), get deployments;
+#         create/get/list/delete batch jobs (model_install), list pods, get
+#         pods/log (job_status)
 #   buzz: get deployments (gwen), list pods, create+get pods/exec
+#
+# Secret `pipeline-mcp` is created out of band (pipeline-mcp.secret.example.yaml.txt)
+# and reaches the container through envFrom, so every key in it is an env var:
+# PIPELINE_MCP_TOKEN, CLOCKWORK_URL, CLOCKWORK_TOKEN, CLOCKWORK_RUNNER_TOKEN,
+# TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -32,6 +39,42 @@ rules:
   resources: ["deployments"]
   verbs: ["get"]
   resourceNames: ["llama-server", "comfyui"]
+---
+# model_install creates download Jobs; job_status reads them, their pods and
+# the pod logs. list and delete on jobs are for clean-up by hand.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pipeline-mcp-ai-jobs
+  namespace: ai
+  labels:
+    app: pipeline-mcp
+rules:
+- apiGroups: ["batch"]
+  resources: ["jobs"]
+  verbs: ["create", "get", "list", "delete"]
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["list"]
+- apiGroups: [""]
+  resources: ["pods/log"]
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pipeline-mcp-ai-jobs
+  namespace: ai
+  labels:
+    app: pipeline-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pipeline-mcp-ai-jobs
+subjects:
+- kind: ServiceAccount
+  name: pipeline-mcp
+  namespace: concierge
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -116,7 +159,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: pipeline-mcp
-        image: registry.ash4d.com/ash4d-lab/pipeline-mcp:0.1.0
+        image: registry.ash4d.com/ash4d-lab/pipeline-mcp:0.2.0
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 8080
