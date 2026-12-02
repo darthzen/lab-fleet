@@ -68,7 +68,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: alice
-        image: registry.ash4d.com/ash4d-lab/gwen:0.11.0
+        image: registry.ash4d.com/ash4d-lab/gwen:0.11.1
         imagePullPolicy: IfNotPresent
         env:
         - name: GWEN_ADAPTERS
