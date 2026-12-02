@@ -5,6 +5,12 @@
 # 5m rather than -1, so it releases that same V100 when idle.
 # Model/output data is a hostPath on /data/comfyui, not a Longhorn PVC.
 # comfyui-user-script.yaml.txt is reference only, not bundled.
+#
+# REPLICA OWNERSHIP (WP-02, 2026-12-01): Alice, through pipeline-mcp, now
+# owns the replica count at run time. The value in git (comfyui.yaml) is the
+# count on first install only; diff.comparePatches below tells Fleet to
+# ignore /spec/replicas so a `kubectl scale` or Alice's patch does not
+# count as drift.
 defaultNamespace: ai
 
 # Raw-manifest bundle, but Fleet still deploys it via Helm internally — so
@@ -15,3 +21,11 @@ defaultNamespace: ai
 # the top-level objects), so no pod template changes and no restarts.
 helm:
   takeOwnership: true
+diff:
+  comparePatches:
+  - apiVersion: apps/v1
+    kind: Deployment
+    name: comfyui
+    namespace: ai
+    jsonPointers:
+    - /spec/replicas

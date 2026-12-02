@@ -17,7 +17,10 @@ at `/`; Prometheus metrics at `/metrics`. Model alias is
 **This displaces 04-ollama and 07-comfyui**, both declared at 0 replicas while
 it runs. Decided 2026-09-20. To go back: set `replicas: 0` here, then
 `replicaCount: 1` in `04-ollama/values.yaml` and `replicas: 1` in
-`07-comfyui/comfyui.yaml`. Fleet is the source of truth for all three numbers.
+`07-comfyui/comfyui.yaml`. Alice (through pipeline-mcp) owns the llama-server
+and comfyui replica counts at run time (WP-02); the values in git are
+first-install counts only. Ollama's replicaCount in 04-ollama is still
+Fleet-managed.
 
 ## History
 
