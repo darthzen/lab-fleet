@@ -1,4 +1,8 @@
+---
+name: pipeline
+description: Scale llama-server and comfyui, switch Gwen's model profile, and read and comment on Clockwork tickets.
 mcp: pipeline http://pipeline-mcp.concierge.svc.cluster.local:8080/mcp bearer=PIPELINE_MCP_TOKEN
+---
 
 # Pipeline
 
@@ -19,8 +23,10 @@ RBAC for the GPU workloads and a Clockwork token for Alice's agent account.
 
 ## Run-time flow
 
-1. **Scale up before switching Gwen to `local`.** llama-server must be at
-   1 replica and ready before `gwen_profile_set local`, or Gwen has no model.
+1. **Scale up before switching Gwen to `local`.** `scale llama-server 1`
+   returns as soon as the replica count is set; the model then takes minutes
+   to load. Call `gpu_status` until llama-server shows `ready` 1, and only
+   then `gwen_profile_set local`. Otherwise Gwen has no model.
 2. **Switch Gwen away before scaling down.** Set her to `openrouter` before
    `scale llama-server 0`, or her local turns fail mid-conversation.
 3. **Check `gpu_status` before and after each change.** Report the before and
@@ -30,10 +36,12 @@ RBAC for the GPU workloads and a Clockwork token for Alice's agent account.
    llama-server being down while the profile is local. State the warning,
    say what you did anyway, and let Rick decide whether to undo.
 5. **Clockwork tickets.** When Rick asks you to list or comment on tickets,
-   use the Clockwork tools. You see ticket titles and your own comments; the
-   book text stays in the ticket body, which you do not quote.
+   use the Clockwork tools. Ticket bodies may contain book text. Never quote,
+   summarise or paraphrase a ticket body; report only id, title, status and
+   comments.
 
 ## Not wired up yet
 
 Extraction (WP-04) is not connected to this server yet. When it lands, a new
-tool will appear here; until then, tell Rick that extraction is still manual.
+tool will appear here. Until then, if Rick asks about extraction, say it is
+not wired up yet (WP-04).
