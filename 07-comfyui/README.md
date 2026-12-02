@@ -1,22 +1,40 @@
 # 07 — ComfyUI + filebrowser
 
-    kubectl apply -f comfyui.yaml
+Fleet bundle (`fleet.yaml`); no manual `kubectl apply`.
 
-`mmartial/comfyui-nvidia-docker` with a Longhorn-backed basedir. GPU access is
-by `runtimeClassName: nvidia` plus an explicit `NVIDIA_VISIBLE_DEVICES` UUID —
-**not** a device-plugin `nvidia.com/gpu` request, which would let the plugin pick
-whichever GPU it liked and override the pin.
+`mmartial/comfyui-nvidia-docker`, **pinned by digest**, with its basedir on a
+**hostPath** at `/data/comfyui` (the /data btrfs pool), not Longhorn — it moved
+off a 150Gi Longhorn PVC on 2026-08-28. GPU access is by
+`runtimeClassName: nvidia` plus an explicit `NVIDIA_VISIBLE_DEVICES` list of
+**both** Tesla V100 UUIDs (cuda:0 = SeedVR2 DiT, cuda:1 = VAE) — **not** a
+device-plugin `nvidia.com/gpu` request, which would let the plugin pick
+whichever GPU it liked and override the pin. Ollama (`04-ollama/values.yaml`)
+pins the same two cards; the two take turns.
 
-**Declared at `replicas: 0`, matching the cluster.** The UUID pinned here is the
-Tesla V100 — the same GPU Ollama holds with `OLLAMA_KEEP_ALIVE=-1`
-(`04-ollama/values.yaml`), so the two cannot both be resident. Scale to 1 by
-editing `comfyui.yaml`, not with `kubectl scale`: once Fleet owns this path it
-will reconcile a hand-scaled Deployment straight back to 0.
+**Replicas: declared 0, owned at run time by Alice.** The pod has been parked
+since 2026-09-20 (26-llama-server holds both V100s). The `replicas:` value in
+git is the count on first install only: `fleet.yaml` sets
+`diff.comparePatches` to ignore `/spec/replicas`, so Fleet does **not**
+reconcile a hand-scale or Alice's patch (WP-02, via pipeline-mcp) back to 0.
+Scale with `kubectl scale` / the sdf1-toggle skill, not by editing git.
 
-The filebrowser deployment shares the basedir PVC for model/workflow management;
-its own config is on a small PVC (`comfyui-filebrowser-config`) rather than an
-emptyDir, because `filebrowser.db` holds the auth state. `glm-model-pvc` holds
-large model files.
+**Torch and the V100s (sm_70).** Torch is not baked into the image. The
+image's init script installs it at start into the venv on the hostPath
+(`/data/comfyui/run/venv`), pinned to `torch==2.6.0` from the cu124 index for
+the `ubuntu22_cuda12.4.1` build base. The image digest pin stops a rebuilt
+`-latest` tag from changing that logic; the `comfyui-torch-pin` ConfigMap
+(`UV_CONSTRAINT` / `PIP_CONSTRAINT`) stops a custom node's requirements from
+upgrading torch. Verify without a GPU through the filebrowser pod — the
+output is what `torch.cuda.get_arch_list()` returns and must include `sm_70`:
+
+    kubectl -n ai exec deploy/comfyui-filebrowser -- grep -aoE 'sm_[0-9]+( sm_[0-9]+)+' \
+      /srv/run/venv/lib/python3.10/site-packages/torch/lib/libtorch_python.so
+
+The filebrowser deployment (always on, no GPU) mounts the same hostPath at
+`/srv` for model/workflow management; its own config is on a small Longhorn
+PVC (`comfyui-filebrowser-config`) rather than an emptyDir, because
+`filebrowser.db` holds the auth state. `glm-model-pvc` (Longhorn) holds large
+model files.
 
 `comfyui-user-script.yaml.txt` is **reference only, not applied** — a pip
 dep-persistence hook that was committed but never reached the cluster. Apply and

@@ -1,8 +1,11 @@
 # Fleet bundle — ComfyUI (raw manifests). See fleet-wiring-plan Phase 1.
-# Pinned to the V100 by UUID via runtimeClassName: nvidia (NOT the device
-# plugin); manifests carry their own namespace.
-# The Deployment runs at replicas: 1 as of 2026-08-28; ollama's keep-alive is
-# 5m rather than -1, so it releases that same V100 when idle.
+# Pinned to BOTH Tesla V100s by UUID (NVIDIA_VISIBLE_DEVICES, cuda:0 = DiT,
+# cuda:1 = VAE) via runtimeClassName: nvidia (NOT the device plugin);
+# manifests carry their own namespace.
+# Parked at replicas: 0 since 2026-09-20 (26-llama-server holds both V100s);
+# ollama shares the same two cards and takes turns with it.
+# Image pinned by digest; torch lives in the hostPath venv. See comfyui.yaml
+# for why and how to verify sm_70.
 # Model/output data is a hostPath on /data/comfyui, not a Longhorn PVC.
 # comfyui-user-script.yaml.txt is reference only, not bundled.
 #

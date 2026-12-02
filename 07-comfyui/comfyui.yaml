@@ -62,7 +62,35 @@ spec:
           value: '1024'
         - name: WANTED_GID
           value: '1024'
-        image: mmartial/comfyui-nvidia-docker:ubuntu22_cuda12.4.1-latest
+        # Torch pin, second layer (see the image comment below). The image's
+        # init already installs torch==2.6.0 from the cu124 index for this
+        # build base, but a custom node's requirements or a ComfyUI-Manager
+        # install could still pull a newer torch. These make uv and pip refuse
+        # any resolution that moves torch/torchvision/torchaudio.
+        - name: UV_CONSTRAINT
+          value: /etc/comfyui-pin/constraints.txt
+        - name: PIP_CONSTRAINT
+          value: /etc/comfyui-pin/constraints.txt
+        # PINNED BY DIGEST (2026-12-02) so a rebuild of the -latest tag cannot
+        # swap in a torch without sm_70. Both cards are Tesla V100 (Volta,
+        # sm_70); PyTorch 2.15 dropped sm_70 entirely, and cu128+ builds from
+        # 2.11 on lack it too.
+        # This digest is the image the node cached and last ran (Nov 2026 SRV
+        # runs, known-good on both V100s); it is also Docker Hub's current
+        # digest for the tag (build 20251228, pushed 2025-12-28).
+        # Torch is NOT baked into the image: the init script installs it into
+        # the venv on the hostPath (/data/comfyui/run/venv) at start, pinned to
+        # torch==2.6.0 / cu124 for the ubuntu22_cuda12.4.1 build base. Installed
+        # as of this pin: torch 2.6.0+cu124, arch list sm_50..sm_90 incl. sm_70.
+        # Verify sm_70 without a GPU (filebrowser pod mounts the hostPath):
+        #   kubectl -n ai exec deploy/comfyui-filebrowser -- grep -aoE \
+        #     'sm_[0-9]+( sm_[0-9]+)+' \
+        #     /srv/run/venv/lib/python3.10/site-packages/torch/lib/libtorch_python.so
+        #   (that string is what torch.cuda.get_arch_list() returns; it must
+        #   contain sm_70). With the pod up:
+        #   python3 -c 'import torch; print(torch.cuda.get_arch_list())'
+        # Bumping the digest or the tag: re-run that check after first start.
+        image: mmartial/comfyui-nvidia-docker:ubuntu22_cuda12.4.1-latest@sha256:cb51ce37aa7e44c60bef241f828aac9c795c025821f618688e7f0054f649bf69
         imagePullPolicy: IfNotPresent
         name: comfyui
         ports:
@@ -89,6 +117,9 @@ spec:
         - mountPath: /comfy/mnt
           name: data
           subPath: run
+        - mountPath: /etc/comfyui-pin
+          name: torch-pin
+          readOnly: true
       runtimeClassName: nvidia
       securityContext:
         fsGroup: 1024
@@ -110,6 +141,24 @@ spec:
         hostPath:
           path: /data/comfyui
           type: Directory
+      - name: torch-pin
+        configMap:
+          name: comfyui-torch-pin
+---
+# Constraints file for UV_CONSTRAINT / PIP_CONSTRAINT above. torch 2.6.0
+# includes sm_70; the bare versions match the installed +cu124 local builds.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app: comfyui
+  name: comfyui-torch-pin
+  namespace: ai
+data:
+  constraints.txt: |
+    torch==2.6.0
+    torchvision==0.21.0
+    torchaudio==2.6.0
 ---
 apiVersion: apps/v1
 kind: Deployment
