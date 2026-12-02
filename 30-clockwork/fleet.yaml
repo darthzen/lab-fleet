@@ -10,9 +10,9 @@
 # path still applies: anything raw that Clockwork later needs goes in a sibling
 # path, not in this directory.
 #
-# NOT DEPLOYED YET (written 2026-12-01). Nothing reads this path until
-# 14-cluster-mgmt/gitrepos/lab-clockwork.yaml is applied on the Rancher
-# controller. FRESH INSTALL: nothing named clockwork exists on sdf1.
+# DEPLOYED 2026-12-01: image 0.1.0 built, the four prerequisites below done
+# and 14-cluster-mgmt/gitrepos/lab-clockwork.yaml applied on the Rancher
+# controller. The list stays as the rebuild-from-nothing procedure.
 #
 # MANUAL PREREQUISITES — all four before the GitRepo is applied:
 #   1. The image. Clockwork's Dockerfile lands with its work package WP-16;

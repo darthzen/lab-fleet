@@ -34,7 +34,11 @@ spec:
           command:
             - sh
             - -c
-            - until pg_isready -q -h {{ include "clockwork.postgresName" . }} -p 5432; do sleep 2; done
+            # -U and -d are required, not cosmetic: this container runs as UID
+            # 1000, which has no passwd entry in the postgres image, so libpq
+            # cannot derive a default user and pg_isready exits 3 ("no
+            # attempt") forever. Found on the first deploy, 2026-12-01.
+            - until pg_isready -q -h {{ include "clockwork.postgresName" . }} -p 5432 -U {{ .Values.postgres.username }} -d {{ .Values.postgres.database }}; do sleep 2; done
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           resources:
