@@ -53,7 +53,8 @@ Your MCP client times out at 120 s, so long work is submit, then poll.
   returns its name at once. `folder` is `checkpoints`, `loras` or `vae`.
 - `job_status {name}` — the download Job's state and its last log lines.
 - `comfyui_render {checkpoint, prompt, ...}` — queues a render and returns
-  `prompt_id` and the seed at once.
+  `prompt_id` and the seed at once. For a character whose face must match a
+  reference picture, add the face options (see "Face reference" below).
 - `comfyui_result {prompt_id, run}` — the render's status, image files and
   `ckpt_name` (the checkpoint that actually ran). Passing `run` also sends
   the Clockwork heartbeat for that run.
@@ -89,6 +90,29 @@ Follow these steps in order.
 6. **`send_images`** to Rick with the files from `comfyui_result`.
 7. **Scale down.** `scale comfyui 0`. Scale llama-server back to 1 only if
    Rick wants it.
+
+## Face reference
+
+Use this when Rick wants a render to look like a specific person in a
+reference picture (for example Alice from `alice-reference.png`). Plain
+txt2img gets the costume right but not the face.
+
+- The reference must already be in ComfyUI's input directory; you pass its
+  bare file name. Rick or Claude places it there. Installed so far:
+  `alice-reference.png` (full figure) and `alice-face.png` (face crop).
+- `face_method`:
+  - `instantid` — the strongest likeness. Pass `face_image` (the face crop
+    works best) and `face_kps_image` (the full reference: the head angle and
+    face position in the render follow it). Keep `cfg` at 4 to 5; higher
+    burns the image.
+  - `faceid_plusv2` — the fallback: weaker likeness, but no pose lock, so the
+    composition stays free.
+- `face_weight` (identity, default 0.8) and `face_strength` (InstantID
+  ControlNet strength, default 0.8; FaceID's v2 weight, default 1). Change
+  them only when Rick asks.
+- Record the method and both weights in the ticket and run metadata.
+- If `comfyui_result` reports `No face detected`, the reference is the
+  problem, not the render: report it and stop.
 
 ## Extraction
 
