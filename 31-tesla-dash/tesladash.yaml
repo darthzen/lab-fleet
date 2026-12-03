@@ -42,10 +42,13 @@ spec:
             # Secret `tesladash` (out-of-band, see fleet.yaml), mounted as files.
             - name: TESLADASH_ICS_URL_FILE
               value: /etc/tesladash/ics_url
-            - name: TESLADASH_SESSION_KEY_FILE
-              value: /etc/tesladash/session_key
-            - name: TESLADASH_ENROLL_TOKEN_FILE
-              value: /etc/tesladash/enroll_token
+            # Device enrollment DISABLED 2026-12-03 (Rick): the car browser lost its
+            # cookie on a browser reset and was locked out. With these two unset the
+            # app runs open. Uncomment both to turn the gate back on.
+            # - name: TESLADASH_SESSION_KEY_FILE
+            #   value: /etc/tesladash/session_key
+            # - name: TESLADASH_ENROLL_TOKEN_FILE
+            #   value: /etc/tesladash/enroll_token
           ports:
             - containerPort: 8080
               name: http
