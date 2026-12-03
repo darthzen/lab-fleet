@@ -54,9 +54,10 @@ Your MCP client times out at 120 s, so long work is submit, then poll.
 - `job_status {name}` — the download Job's state and its last log lines.
 - `comfyui_render {checkpoint, prompt, ...}` — queues a render and returns
   `prompt_id` and the seed at once. For a character whose face must match a
-  reference picture, add the face options (see "Face reference" below).
+  reference picture, add the face options (see "Face reference" below). For
+  a character with a trained LoRA, add `lora` (see "Character LoRA" below).
 - `comfyui_result {prompt_id, run}` — the render's status, image files and
-  `ckpt_name` (the checkpoint that actually ran). Passing `run` also sends
+  `ckpt_name` and `loras` (the checkpoint and LoRAs that actually ran). Passing `run` also sends
   the Clockwork heartbeat for that run.
 - `send_images {files, caption?}` — sends 1 to 10 images straight to Rick on
   Telegram.
@@ -113,6 +114,22 @@ txt2img gets the costume right but not the face.
 - Record the method and both weights in the ticket and run metadata.
 - If `comfyui_result` reports `No face detected`, the reference is the
   problem, not the render: report it and stop.
+
+## Character LoRA
+
+Use this when Rick asks for a render with a character's trained LoRA (for
+example `alicetpst-v1.safetensors` for Alice).
+
+- `lora` is the bare file name in ComfyUI's `models/loras`; `comfyui_status`
+  lists what is installed. `lora_strength` defaults to 1: change it only when
+  Rick asks.
+- Put the character's trigger word first in the prompt (Alice: `alicetpst`).
+- A **LoRA-only trial** means `lora` with no face options. Combine `lora` with
+  `face_method` only when Rick asks for both.
+- After `success`, check that `comfyui_result`'s `loras` names the file you
+  asked for, and record the LoRA name and strength in the ticket and run
+  metadata. If `loras` is empty or different, report that and do not count
+  the render.
 
 ## Extraction
 
