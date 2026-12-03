@@ -106,6 +106,12 @@ spec:
         # The Concierges group (gwen 0.12.0): Rick, this bot and Gwen's bot
         # (@darthzen_gwenbot, id 9002309789 from getMe). TELEGRAM_OWNER is in
         # Secret alice. Ids are not secrets.
+        # Concierges group chat id, from both bots' 0.12.0 log line "telegram:
+        # ignoring a group that is not TELEGRAM_GROUP_ID" at 2026-12-03T00:44Z
+        # (Rick's post), confirmed with getChat. A basic group: if Telegram
+        # ever upgrades it to a supergroup the id changes and the log says so.
+        - name: TELEGRAM_GROUP_ID
+          value: "-5250164620"
         - name: TELEGRAM_PEERS
           value: "9002309789"
         - name: TELEGRAM_PEER_MAX_TURNS
