@@ -64,6 +64,44 @@ configMapGenerator:
   - long-files.md=skill-long-files.md
   - writing-a-spec.md=skill-writing-a-spec.md
   - oracle.md=skill-oracle.md
+# MODEL PROFILES (WP-01, gwen 0.10.0). One env file per front/research setup
+# in profiles/, keys GWEN_FRONT_* and GWEN_RESEARCH_* only. This directory is
+# the ONE source for both instances of the gwen codebase: the same files are
+# generated into buzz (Gwen) and concierge (Alice), because a Fleet bundle
+# cannot read files outside its own directory. Rick 2026-12-02: Gwen and Alice
+# differ only in soul and skills.
+#
+# The active one is named by the selector file /data/model-profile on each
+# PVC; switch it with /profile <name> in Telegram or
+# `node dist/profile-cli.js set <name>` (kubectl exec). A changed selector
+# drains the running turn and restarts the model in up to 120 s; a redeployed
+# ConfigMap alone does not restart the pod (fixed name, disableNameSuffixHash,
+# and the service watches only the selector). Updating a profile body takes
+# effect on the next switch. README "Model profiles" in darthzen/gwen.
+#
+# GWEN_FRONT_API_KEY comes from each instance's Secret (envFrom: buzz/gwen,
+# concierge/alice) and is the OpenUncensored key; a profile cannot carry a
+# secret, since this repo is public. The service sends it only when
+# GWEN_FRONT_BASE_URL is set, so every other profile blanks it and the key
+# never reaches llama-server.
+- name: gwen-profiles
+  namespace: buzz
+  options:
+    disableNameSuffixHash: true
+  files:
+  - profiles/openrouter.env
+  - profiles/local.env
+  - profiles/openuncensored.env
+- name: gwen-profiles
+  namespace: concierge
+  options:
+    disableNameSuffixHash: true
+    labels:
+      app: alice
+  files:
+  - profiles/openrouter.env
+  - profiles/local.env
+  - profiles/openuncensored.env
 generatorOptions:
   labels:
     app: gwen
