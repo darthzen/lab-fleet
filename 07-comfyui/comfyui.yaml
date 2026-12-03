@@ -31,6 +31,37 @@ spec:
       labels:
         app: comfyui
     spec:
+      # Pinned custom nodes and model files (WP-07 trial 2, 2026-12-02): the
+      # comfyui-addons ConfigMap below lists every node repo at a commit and
+      # every model file at an sha256; this init container makes the hostPath
+      # match before ComfyUI starts. Idempotent: a verified file is recorded in
+      # /data/comfyui/run/.addons and is not re-hashed while its size and mtime
+      # hold. Fails hard on a download or sha256 mismatch so a bad file never
+      # reaches ComfyUI; CrashLoop backoff retries a network failure.
+      # No Python deps are installed here: everything the two nodes import
+      # (insightface, onnxruntime, onnxruntime-gpu) is already in the venv for
+      # ComfyUI_PuLID_Flux_ll, and the torch constraints stay as they are.
+      initContainers:
+      - name: addons
+        # Same SUSE BCI base as pipeline-mcp's model_install Job, by digest.
+        image: registry.suse.com/bci/bci-base:16.0@sha256:e38d5d697377ab01a348c64a2a9e324d2f64e65fda31fa1a2db54bc99c6ff03c
+        command: ['/usr/bin/bash', '/etc/comfyui-addons/install.sh', '/etc/comfyui-addons/addons.txt']
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ['ALL']
+        resources:
+          requests:
+            cpu: 100m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
+        volumeMounts:
+        - mountPath: /basedir
+          name: data
+        - mountPath: /etc/comfyui-addons
+          name: addons
+          readOnly: true
       containers:
       # Env order below matches the live pod spec so a diff against the cluster
       # stays readable.
@@ -144,6 +175,110 @@ spec:
       - name: torch-pin
         configMap:
           name: comfyui-torch-pin
+      - name: addons
+        configMap:
+          name: comfyui-addons
+---
+# Custom nodes and model files the addons init container keeps in place.
+# Node repos are pinned to a commit (GitHub tarball, no git needed); model
+# URLs are pinned to a Hugging Face repo commit and every file to an sha256.
+# Sources of the sha256s:
+#   InstantX/InstantID, h94/IP-Adapter, h94/IP-Adapter-FaceID: the LFS oid
+#     Hugging Face publishes. The two InstantID files and antelopev2 were
+#     already on the hostPath (2025-07-25) and hash to these values.
+#   antelopev2 (DIAMONIK7777/antelopev2 mirror) and buffalo_l
+#     (public-data/insightface mirror): insightface publishes no checksums. The
+#     buffalo_l hashes match the onnx files in deepinsight/insightface release
+#     v0.7 buffalo_l.zip (zip sha256 80ffe37d...b0ca2f); antelopev2 matches the
+#     copies already on the node.
+# To add a file: append a line, commit; the next comfyui start installs it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app: comfyui
+  name: comfyui-addons
+  namespace: ai
+data:
+  addons.txt: |
+    # node  <dir under custom_nodes>  <github owner/repo>  <commit>
+    node  ComfyUI_InstantID      cubiq/ComfyUI_InstantID      72495e806bc2ab9c41581e15ccaa1bcf83c477e8
+    node  ComfyUI_IPAdapter_plus cubiq/ComfyUI_IPAdapter_plus a0f451a5113cf9becb0847b92884cb10cbdec0ef
+    # model <path under models>  <sha256>  <url>
+    # InstantID (SDXL): IdentityNet ControlNet + image projection adapter
+    model controlnet/diffusion_pytorch_model.safetensors c8127be9f174101ebdafee9964d856b49b634435cf6daa396d3f593cf0bbbb05 https://huggingface.co/InstantX/InstantID/resolve/57b32dfee076092ad2930c71fd6d439c2c3b1820/ControlNetModel/diffusion_pytorch_model.safetensors
+    model instantid/ip-adapter.bin 02b3618e36d803784166660520098089a81388e61a93ef8002aa79a5b1c546e1 https://huggingface.co/InstantX/InstantID/resolve/57b32dfee076092ad2930c71fd6d439c2c3b1820/ip-adapter.bin
+    # IP-Adapter FaceID PlusV2 (SDXL): adapter, its LoRA, and the ViT-H image encoder
+    model ipadapter/ip-adapter-faceid-plusv2_sdxl.bin c6945d82b543700cc3ccbb98d363b837e9c596281607857c74b713a876daf5fb https://huggingface.co/h94/IP-Adapter-FaceID/resolve/43907e6f44d079bf1a9102d9a6e56aef7a219bae/ip-adapter-faceid-plusv2_sdxl.bin
+    model loras/ip-adapter-faceid-plusv2_sdxl_lora.safetensors f24b4bb2dad6638a09c00f151cde84991baf374409385bcbab53c1871a30cb7b https://huggingface.co/h94/IP-Adapter-FaceID/resolve/43907e6f44d079bf1a9102d9a6e56aef7a219bae/ip-adapter-faceid-plusv2_sdxl_lora.safetensors
+    model clip_vision/CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors 6ca9667da1ca9e0b0f75e46bb030f7e011f44f86cbfb8d5a36590fcd7507b030 https://huggingface.co/h94/IP-Adapter/resolve/018e402774aeeddd60609b4ecdb7e298259dc729/models/image_encoder/model.safetensors
+    # insightface antelopev2 (InstantID) and buffalo_l (FaceID)
+    model insightface/models/antelopev2/1k3d68.onnx df5c06b8a0c12e422b2ed8947b8869faa4105387f199c477af038aa01f9a45cc https://huggingface.co/DIAMONIK7777/antelopev2/resolve/ba0c3e10f4548361eb9a63265d87ce1140ab5a05/1k3d68.onnx
+    model insightface/models/antelopev2/2d106det.onnx f001b856447c413801ef5c42091ed0cd516fcd21f2d6b79635b1e733a7109dbf https://huggingface.co/DIAMONIK7777/antelopev2/resolve/ba0c3e10f4548361eb9a63265d87ce1140ab5a05/2d106det.onnx
+    model insightface/models/antelopev2/genderage.onnx 4fde69b1c810857b88c64a335084f1c3fe8f01246c9a191b48c7bb756d6652fb https://huggingface.co/DIAMONIK7777/antelopev2/resolve/ba0c3e10f4548361eb9a63265d87ce1140ab5a05/genderage.onnx
+    model insightface/models/antelopev2/glintr100.onnx 4ab1d6435d639628a6f3e5008dd4f929edf4c4124b1a7169e1048f9fef534cdf https://huggingface.co/DIAMONIK7777/antelopev2/resolve/ba0c3e10f4548361eb9a63265d87ce1140ab5a05/glintr100.onnx
+    model insightface/models/antelopev2/scrfd_10g_bnkps.onnx 5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91 https://huggingface.co/DIAMONIK7777/antelopev2/resolve/ba0c3e10f4548361eb9a63265d87ce1140ab5a05/scrfd_10g_bnkps.onnx
+    model insightface/models/buffalo_l/1k3d68.onnx df5c06b8a0c12e422b2ed8947b8869faa4105387f199c477af038aa01f9a45cc https://huggingface.co/public-data/insightface/resolve/33c1063c49c785b7652d3fd529f86fa4f149392b/models/buffalo_l/1k3d68.onnx
+    model insightface/models/buffalo_l/2d106det.onnx f001b856447c413801ef5c42091ed0cd516fcd21f2d6b79635b1e733a7109dbf https://huggingface.co/public-data/insightface/resolve/33c1063c49c785b7652d3fd529f86fa4f149392b/models/buffalo_l/2d106det.onnx
+    model insightface/models/buffalo_l/det_10g.onnx 5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91 https://huggingface.co/public-data/insightface/resolve/33c1063c49c785b7652d3fd529f86fa4f149392b/models/buffalo_l/det_10g.onnx
+    model insightface/models/buffalo_l/genderage.onnx 4fde69b1c810857b88c64a335084f1c3fe8f01246c9a191b48c7bb756d6652fb https://huggingface.co/public-data/insightface/resolve/33c1063c49c785b7652d3fd529f86fa4f149392b/models/buffalo_l/genderage.onnx
+    model insightface/models/buffalo_l/w600k_r50.onnx 4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43 https://huggingface.co/public-data/insightface/resolve/33c1063c49c785b7652d3fd529f86fa4f149392b/models/buffalo_l/w600k_r50.onnx
+  install.sh: |
+    #!/usr/bin/bash
+    # Usage: install.sh <addons.txt>. Runs as 1024:1024 against /basedir.
+    set -euo pipefail
+    BASE=/basedir
+    STATE=$BASE/run/.addons
+    rm -rf "$STATE/tmp"
+    mkdir -p "$STATE/nodes" "$STATE/models" "$STATE/tmp"
+    curl_() { curl -fL --retry 3 --retry-delay 5 --speed-limit 1024 --speed-time 120 -sS "$@"; }
+
+    node() { # name repo commit
+      local name=$1 repo=$2 commit=$3 dest=$BASE/custom_nodes/$1 st=$STATE/nodes/$1
+      if [ -d "$dest" ] && [ "$(cat "$st" 2>/dev/null)" = "$commit" ]; then
+        echo "node  $name @ ${commit:0:12}: present"; return
+      fi
+      local tmp; tmp=$(mktemp -d -p "$STATE/tmp" "node.XXXXXX")
+      curl_ "https://codeload.github.com/$repo/tar.gz/$commit" | tar -xzf - -C "$tmp" --strip-components=1
+      if [ -e "$dest" ]; then mv "$dest" "$tmp.old"; fi
+      mv "$tmp" "$dest"
+      rm -rf "$tmp.old"
+      echo "$commit" > "$st"
+      echo "node  $name @ ${commit:0:12}: installed from $repo"
+    }
+
+    model() { # rel sha256 url
+      local rel=$1 sha=$2 url=$3 dest=$BASE/models/$1 st=$STATE/models/${1//\//__}
+      if [ -f "$dest" ]; then
+        local sig; sig="$sha $(stat -c '%s %Y' "$dest")"
+        if [ "$(cat "$st" 2>/dev/null)" = "$sig" ]; then echo "model $rel: present"; return; fi
+        local have; have=$(sha256sum "$dest" | cut -d' ' -f1)
+        if [ "$have" = "$sha" ]; then echo "$sig" > "$st"; echo "model $rel: sha256 ok (existing file)"; return; fi
+        echo "model $rel: sha256 $have is not the pinned $sha; downloading again"
+      fi
+      mkdir -p "$(dirname "$dest")"
+      local tmp; tmp=$(mktemp -p "$STATE/tmp" "model.XXXXXX")
+      curl_ -o "$tmp" "$url"
+      local got; got=$(sha256sum "$tmp" | cut -d' ' -f1)
+      if [ "$got" != "$sha" ]; then
+        rm -f "$tmp"; echo "model $rel: sha256 mismatch, expected $sha, got $got" >&2; return 1
+      fi
+      chmod 0644 "$tmp"
+      mv -f "$tmp" "$dest"
+      echo "$sha $(stat -c '%s %Y' "$dest")" > "$st"
+      echo "model $rel: installed, sha256 ok"
+    }
+
+    while read -r kind a b c; do
+      case "$kind" in
+        ''|'#'*) ;;
+        node) node "$a" "$b" "$c" ;;
+        model) model "$a" "$b" "$c" ;;
+        *) echo "unknown line kind: $kind" >&2; exit 1 ;;
+      esac
+    done < "$1"
+    rm -rf "$STATE/tmp"
+    echo "addons: all pinned nodes and models in place"
 ---
 # Constraints file for UV_CONSTRAINT / PIP_CONSTRAINT above. torch 2.6.0
 # includes sm_70; the bare versions match the installed +cu124 local builds.

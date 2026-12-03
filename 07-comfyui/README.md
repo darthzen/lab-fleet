@@ -39,3 +39,16 @@ model files.
 `comfyui-user-script.yaml.txt` is **reference only, not applied** — a pip
 dep-persistence hook that was committed but never reached the cluster. Apply and
 verify it by hand before folding it back into `comfyui.yaml`.
+
+**Pinned custom nodes and models (`comfyui-addons`).** An init container
+(`addons`, SUSE BCI base by digest) reads the `comfyui-addons` ConfigMap and
+makes the hostPath match it before ComfyUI starts: custom-node repos at a
+fixed commit (GitHub tarball) and model files at a fixed sha256 (Hugging Face
+URLs pinned to a repo commit). A verified file is recorded under
+`/data/comfyui/run/.addons` and is not re-hashed while its size and mtime
+hold; a mismatch or download failure fails the init container rather than
+start ComfyUI with a bad file. It installs no Python packages, so the torch
+constraints are untouched. Added for WP-07 trial 2 (face likeness):
+ComfyUI_InstantID + ComfyUI_IPAdapter_plus, the InstantID ControlNet and
+adapter, IP-Adapter FaceID PlusV2 SDXL (+ LoRA, ViT-H encoder), and the
+insightface antelopev2 / buffalo_l packs. To add one, append a line and commit.
