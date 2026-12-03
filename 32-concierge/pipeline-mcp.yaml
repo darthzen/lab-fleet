@@ -159,7 +159,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: pipeline-mcp
-        image: registry.ash4d.com/ash4d-lab/pipeline-mcp:0.3.1@sha256:b065621ddb9d131db91a1de3dc46f17d69e5f360a75dcfc65300d6dcc1ed7a8c
+        image: registry.ash4d.com/ash4d-lab/pipeline-mcp:0.4.0@sha256:13459548c8581dca213db90890ab99dc63b6d09fe8fa465edcf634e10cd801ce
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 8080
