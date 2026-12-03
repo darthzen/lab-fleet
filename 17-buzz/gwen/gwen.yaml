@@ -43,7 +43,7 @@
 # From 2026-11-23 to 2026-12-01 it was the uncensored Qwen 27B on our own
 # llama-server (../../26-llama-server). Since gwen 0.10.0 switching is done
 # with MODEL PROFILES, not by editing the env vars below: the ConfigMap
-# gwen-profiles (generated from profiles/ by kustomization.yaml) holds one env file per profile
+# gwen-profiles (generated from profile-*.env by kustomization.yaml) holds one env file per profile
 # (openrouter.env, local.env, openuncensored.env), and /profile <name> in Telegram (or
 # `node dist/profile-cli.js set <name>` via kubectl exec) writes the selector
 # /data/model-profile; Gwen drains and restarts on the new profile. The
