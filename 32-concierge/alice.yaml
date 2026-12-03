@@ -75,7 +75,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: alice
-        image: registry.ash4d.com/ash4d-lab/gwen:0.11.1
+        image: registry.ash4d.com/ash4d-lab/gwen:0.12.0
         imagePullPolicy: IfNotPresent
         env:
         - name: GWEN_ADAPTERS
@@ -103,6 +103,29 @@ spec:
           value: library
         - name: GWEN_TIMEZONE
           value: America/Chicago
+        # The Concierges group (gwen 0.12.0): Rick, this bot and Gwen's bot
+        # (@darthzen_gwenbot, id 9002309789 from getMe). TELEGRAM_OWNER is in
+        # Secret alice. Ids are not secrets.
+        - name: TELEGRAM_PEERS
+          value: "9002309789"
+        - name: TELEGRAM_PEER_MAX_TURNS
+          value: "6"
+        # Limits copied from Gwen (17-buzz/gwen/gwen.yaml, where each is
+        # explained) on Rick's instruction 2026-12-02: Alice's equal Gwen's.
+        - name: GWEN_FRONT_MAX_STEPS
+          value: "64"
+        - name: GWEN_HANDOFF_ITEMS
+          value: "200"
+        - name: GWEN_MCP_CALL_TIMEOUT_MS
+          value: "330000"
+        - name: GWEN_FRONT_IDLE_TIMEOUT_MS
+          value: "600000"
+        - name: GWEN_FRONT_TIMEOUT_MS
+          value: "900000"
+        - name: GWEN_HISTORY_MAX_CHARS
+          value: "120000"
+        - name: GWEN_HISTORY_MAX_RESULT_CHARS
+          value: "20000"
         envFrom:
         - secretRef:
             name: alice

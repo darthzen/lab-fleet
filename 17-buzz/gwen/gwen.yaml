@@ -157,7 +157,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: gwen
-        image: registry.ash4d.com/ash4d-lab/gwen:0.11.1
+        image: registry.ash4d.com/ash4d-lab/gwen:0.12.0
         imagePullPolicy: IfNotPresent
         env:
         # Telegram added 2026-11-22 (Rick): the Buzz iPhone app has no push for
@@ -173,6 +173,13 @@ spec:
         # released and claimed by someone else.
         - name: TELEGRAM_OWNER
           value: "8348730308"
+        # The Concierges group (gwen 0.12.0): Rick, this bot and Alice's bot
+        # (@darthzen_alicebot, id 9206722802 from getMe). Rules and loop guard:
+        # README "Telegram group" in darthzen/gwen. Ids are not secrets.
+        - name: TELEGRAM_PEERS
+          value: "9206722802"
+        - name: TELEGRAM_PEER_MAX_TURNS
+          value: "6"
         # The public URL, not the in-cluster Service: the relay binds one
         # community per request Host (see ../relay/values.yaml).
         - name: BUZZ_RELAY_URL
