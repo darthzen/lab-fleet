@@ -52,3 +52,12 @@ constraints are untouched. Added for WP-07 trial 2 (face likeness):
 ComfyUI_InstantID + ComfyUI_IPAdapter_plus, the InstantID ControlNet and
 adapter, IP-Adapter FaceID PlusV2 SDXL (+ LoRA, ViT-H encoder), and the
 insightface antelopev2 / buffalo_l packs. To add one, append a line and commit.
+
+**WP-07 LoRA training Jobs (`train-*.yaml`).** One-off Jobs that train a
+character LoRA with `registry.ash4d.com/ash4d-lab/lora-trainer` (source:
+`darthzen/tapestry` `trainer/`). They read checkpoints read-only from
+`models/checkpoints/` and the dataset from `/data/comfyui/training/<char>/base/`,
+and write to `/data/comfyui/training/<char>/runs/<run>/`. They pin one V100 by
+UUID like the Deployment, so run them only with `ai/comfyui` and
+`ai/llama-server` at 0. They carry no TTL, because Fleet would recreate a reaped
+Job: delete the file from git to retire one.
