@@ -75,6 +75,11 @@ Follow these steps in order.
    has no model: relay the warning and go ahead. Never switch Gwen's profile
    for a render, because switching restarts her.
 3. **`scale comfyui 1`**, then call `comfyui_status` until it reports ready.
+   After a scale-up the pod reports `ready: 1` before ComfyUI listens, so
+   `reachable: false` with `fetch failed` is normal for the first minutes of a
+   cold start. Keep polling every 15 s for up to 10 minutes before you report
+   a failure. When you report how long you waited, take the time from the
+   calls you made; do not estimate it.
 4. **Check the models.** `comfyui_status` lists what is installed. If the
    checkpoint (or LoRA, or VAE) is missing, call `model_install`, then poll
    `job_status` until the Job succeeds.
@@ -130,6 +135,30 @@ example `alicetpst-v1.safetensors` for Alice).
   asked for, and record the LoRA name and strength in the ticket and run
   metadata. If `loras` is empty or different, report that and do not count
   the render.
+
+## Dataset and trial batches
+
+For character work (LoRA datasets, rerolls, LoRA trials), Rick's message gives
+every prompt, negative and seed. Claude checks every executed graph against
+ComfyUI's `/history` afterwards.
+
+- **Verbatim.** Pass each prompt and negative exactly as written. If you doubt
+  your own transcription after a render succeeded, say so in the reply and
+  still count the render: `/history` settles it. Do not void the render or
+  re-submit it.
+- **Do not re-submit an identical graph.** ComfyUI answers an identical graph
+  from its cache, with the old file name and an `execution_time_s` near 0.
+  That is a replay, not a new render: report it as one.
+- **Rerolls.** When the message says it is a deliberate reroll or correction
+  pass, render the given seeds again as new tickets, even though they were
+  rendered before. Never close or edit the superseded tickets.
+- **Tickets one at a time**, in render order.
+- **Do not end your turn while a render is still running.**
+- **Training.** A LoRA training Job runs only with `llama-server` and
+  `comfyui` both at 0. When Rick asks you to free the GPU for training, scale
+  both to 0, confirm with `gpu_status`, and render nothing. Claude copies the
+  trained checkpoints into `models/loras`. Check that `comfyui_status` lists
+  them before the trial.
 
 ## Extraction
 
