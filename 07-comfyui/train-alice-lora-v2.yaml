@@ -1,12 +1,14 @@
-# WP-07 one-off: train the Alice SDXL LoRA (v1) on iLustMix v11.1.
+# WP-07 one-off: train the Alice SDXL LoRA (v2) on iLustMix v11.1.
+# v2 = v1's 33 images (captions now tag "bright warm light") + 13 batch-4
+# images with varied lighting and clothed full-body shots. Replaces the v1 Job.
 #
 # Image: darthzen/tapestry trainer/ (kohya sd-scripts v0.13.1, torch 2.14.0+cu126,
 # sm_70 checked at build and again at start). Recipe defaults live in train.sh;
 # the env below records this run.
 #
 # Inputs and outputs are on the comfyui hostPath (/data/comfyui):
-#   training/alice/base/      33 approved PNG+TXT pairs (hashes = approved.yaml)
-#   training/alice/runs/v1/   checkpoints every 200 steps, logs, dataset.toml
+#   training/alice/base-v2/   46 approved PNG+TXT pairs (hashes = approved.yaml)
+#   training/alice/runs/v2/   checkpoints every 200 steps, logs, dataset.toml
 # The LoRA is copied into models/loras/ by hand after review; this Job never
 # writes there.
 #
@@ -19,7 +21,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: train-alice-lora-v1
+  name: train-alice-lora-v2
   namespace: ai
   labels: {app: lora-trainer, wp: wp-07, character: alice}
 spec:
@@ -50,11 +52,11 @@ spec:
         - name: CHECKPOINT
           value: /models/ilustmix_v111.safetensors
         - name: DATASET_DIR
-          value: /training/alice/base
+          value: /training/alice/base-v2
         - name: OUTPUT_DIR
-          value: /training/alice/runs/v1
+          value: /training/alice/runs/v2
         - name: OUTPUT_NAME
-          value: alicetpst-v1
+          value: alicetpst-v2
         - name: RANK
           value: "32"
         - name: ALPHA
@@ -62,7 +64,7 @@ spec:
         - name: LR
           value: "1e-4"
         - name: MAX_STEPS
-          value: "900"
+          value: "1200"
         - name: SAVE_EVERY
           value: "200"
         - name: BATCH
