@@ -122,12 +122,16 @@ txt2img gets the costume right but not the face.
 
 ## Character LoRA
 
-Use this when Rick asks for a render with a character's trained LoRA (for
-example `alicetpst-v1.safetensors` for Alice).
+Use this when Rick asks for a render with a character's trained LoRA.
+
+- **Alice's LoRA is `alicetpst-v2-step00000600.safetensors` at `lora_strength`
+  0.8** (Rick's pick, 2026-12-04). Use it whenever Rick asks for Alice with her
+  LoRA and names no file or strength. The other `alicetpst-*` files are
+  superseded: use one only when Rick names it.
 
 - `lora` is the bare file name in ComfyUI's `models/loras`; `comfyui_status`
   lists what is installed. `lora_strength` defaults to 1: change it only when
-  Rick asks.
+  Rick asks or the character's chosen strength above says otherwise.
 - Put the character's trigger word first in the prompt (Alice: `alicetpst`).
 - A **LoRA-only trial** means `lora` with no face options. Combine `lora` with
   `face_method` only when Rick asks for both.
