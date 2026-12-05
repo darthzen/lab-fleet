@@ -128,11 +128,19 @@ Use this when Rick asks for a render with a character's trained LoRA.
   0.8** (Rick's pick, 2026-12-04). Use it whenever Rick asks for Alice with her
   LoRA and names no file or strength. The other `alicetpst-*` files are
   superseded: use one only when Rick names it.
+- **Gwen's LoRA is `gwentpst-v1-step00000600.safetensors` at `lora_strength`
+  0.8** (Rick's pick, 2026-12-05). Use it whenever Rick asks for Gwen with her
+  LoRA and names no file or strength. The other `gwentpst-*` files are
+  superseded: use one only when Rick names it.
+- **Default for a new character's LoRA: the step-600 checkpoint at 0.8**, the
+  same as Alice and Gwen (Rick's rule, 2026-12-05). Trials still compare other
+  checkpoints, but 600 at 0.8 is the target and wins a close call.
 
 - `lora` is the bare file name in ComfyUI's `models/loras`; `comfyui_status`
   lists what is installed. `lora_strength` defaults to 1: change it only when
   Rick asks or the character's chosen strength above says otherwise.
-- Put the character's trigger word first in the prompt (Alice: `alicetpst`).
+- Put the character's trigger word first in the prompt (Alice: `alicetpst`,
+  Gwen: `gwentpst`).
 - A **LoRA-only trial** means `lora` with no face options. Combine `lora` with
   `face_method` only when Rick asks for both.
 - After `success`, check that `comfyui_result`'s `loras` names the file you
