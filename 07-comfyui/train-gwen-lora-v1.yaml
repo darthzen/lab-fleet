@@ -1,0 +1,95 @@
+# WP-07 one-off: train the Gwen SDXL LoRA (v1) on iLustMix v11.1, same recipe as Alice v2.
+# Dataset: 40 approved images (shot-list rows 01-40), trigger gwentpst. Source of truth:
+# darthzen/avatar review/char/gwen/base/ (approved.yaml carries each sha256).
+#
+# Image: darthzen/tapestry trainer/ (kohya sd-scripts v0.13.1, torch 2.14.0+cu126,
+# sm_70 checked at build and again at start). Recipe defaults live in train.sh;
+# the env below records this run.
+#
+# Inputs and outputs are on the comfyui hostPath (/data/comfyui):
+#   training/gwen/base/     40 approved PNG+TXT pairs (hashes verified on sdf1 = approved.yaml)
+#   training/gwen/runs/v1/  checkpoints every 200 steps, logs, dataset.toml
+# The LoRA is copied into models/loras/ by hand after review; this Job never
+# writes there.
+#
+# GPU: same pattern as comfyui.yaml -- runtimeClassName nvidia plus a UUID in
+# NVIDIA_VISIBLE_DEVICES, no nvidia.com/gpu request (the device plugin would
+# rewrite the pin). Run only with ai/llama-server and ai/comfyui at 0.
+#
+# No ttlSecondsAfterFinished on purpose: Fleet would recreate a reaped Job and
+# train again. Remove this file from git to retire the Job.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: train-gwen-lora-v1
+  namespace: ai
+  labels: {app: lora-trainer, wp: wp-07, character: gwen}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 21600
+  template:
+    metadata:
+      labels: {app: lora-trainer, wp: wp-07, character: gwen}
+    spec:
+      restartPolicy: Never
+      runtimeClassName: nvidia
+      nodeSelector:
+        kubernetes.io/hostname: sdf1
+      imagePullSecrets:
+      - name: harbor-pull
+      securityContext:
+        runAsUser: 1024
+        runAsGroup: 1024
+        fsGroup: 1024
+      containers:
+      - name: train
+        image: registry.ash4d.com/ash4d-lab/lora-trainer:0.1.0@sha256:8cfde42da7d56d821fcaaea0f0315b1122f93179c214ee6d3575df9898883561
+        env:
+        - name: NVIDIA_VISIBLE_DEVICES
+          value: GPU-a69c6398-0353-3234-9f35-af0e02865f33
+        - name: NVIDIA_DRIVER_CAPABILITIES
+          value: compute,utility
+        - name: CHECKPOINT
+          value: /models/ilustmix_v111.safetensors
+        - name: DATASET_DIR
+          value: /training/gwen/base
+        - name: OUTPUT_DIR
+          value: /training/gwen/runs/v1
+        - name: OUTPUT_NAME
+          value: gwentpst-v1
+        - name: RANK
+          value: "32"
+        - name: ALPHA
+          value: "16"
+        - name: LR
+          value: "1e-4"
+        - name: MAX_STEPS
+          value: "1200"
+        - name: SAVE_EVERY
+          value: "200"
+        - name: BATCH
+          value: "4"
+        - name: RESOLUTION
+          value: "1024"
+        - name: SEED
+          value: "42"
+        # The SDXL tokenizers are fetched from Hugging Face on first run; keep
+        # the cache on the hostPath so a rerun does not download again.
+        - name: HF_HOME
+          value: /training/hf-cache
+        - name: HOME
+          value: /tmp
+        resources:
+          requests: {cpu: "4", memory: 12Gi}
+          limits: {memory: 28Gi}
+        volumeMounts:
+        - {name: checkpoints, mountPath: /models, readOnly: true}
+        - {name: training, mountPath: /training}
+        - {name: shm, mountPath: /dev/shm}
+      volumes:
+      - name: checkpoints
+        hostPath: {path: /data/comfyui/models/checkpoints, type: Directory}
+      - name: training
+        hostPath: {path: /data/comfyui/training, type: Directory}
+      - name: shm
+        emptyDir: {medium: Memory, sizeLimit: 2Gi}
