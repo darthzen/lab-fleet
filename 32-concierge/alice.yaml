@@ -89,7 +89,8 @@ spec:
         - name: GWEN_SKILLS_DIR
           value: /skills
         - name: GWEN_FRONT_MODEL
-          value: "@preset/gwen-front"
+          # Alice's own OpenRouter preset (qwen/qwen4-max, ZDR off), since 2026-12-05.
+          value: "@preset/alice"
         # Model profiles; see MODEL PROFILES above.
         - name: GWEN_PROFILES_DIR
           value: /etc/gwen/profiles
