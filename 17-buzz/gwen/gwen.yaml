@@ -47,7 +47,9 @@
 # (openrouter.env, local.env, openuncensored.env), and /profile <name> in Telegram (or
 # `node dist/profile-cli.js set <name>` via kubectl exec) writes the selector
 # /data/model-profile; Gwen drains and restarts on the new profile. The
-# GWEN_FRONT_MODEL below stays as the fallback for when no profile is active.
+# The front model is set ONLY by the active profile (2026-12-05); there is no
+# GWEN_FRONT_MODEL in this manifest. With no profile selected, gwen falls back
+# to its built-in default, @preset/gwen-front.
 # See the "Model profiles" section of README.md in darthzen/gwen.
 #
 # STATE. /data (PVC gwen-data) holds conversation history and research job
@@ -195,8 +197,6 @@ spec:
           value: 94005a8c7fd13215b1191163c0990d406aa50886893819015aa03fd35ac0a075
         # OpenRouter preset; see FRONT MODEL IS ON OPENROUTER above. Model,
         # temperature and reasoning come from the preset.
-        - name: GWEN_FRONT_MODEL
-          value: "@preset/gwen-front"
         # Model profiles (0.10.0, WP-01): the dir of env files mounted from
         # ConfigMap gwen-profiles below, and the selector file on the /data
         # PVC. With a profile active its keys override the env vars above.

@@ -93,6 +93,7 @@ configMapGenerator:
   - openrouter.env=profile-openrouter.env
   - local.env=profile-local.env
   - openuncensored.env=profile-openuncensored.env
+  - openrouter-alice.env=profile-openrouter-alice.env
 - name: gwen-profiles
   namespace: concierge
   options:
@@ -103,6 +104,7 @@ configMapGenerator:
   - openrouter.env=profile-openrouter.env
   - local.env=profile-local.env
   - openuncensored.env=profile-openuncensored.env
+  - openrouter-alice.env=profile-openrouter-alice.env
 generatorOptions:
   labels:
     app: gwen
