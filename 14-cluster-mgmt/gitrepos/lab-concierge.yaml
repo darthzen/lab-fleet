@@ -1,5 +1,5 @@
-# Concierge — Alice, the Tapestry pipeline coordinator. FRESH INSTALL, not an
-# adoption; raw manifests through kustomize (32-concierge).
+# Concierge — the bots (Alice; Gwen from phase 2), one chart for one codebase.
+# Local Helm chart at 32-concierge (was raw kustomize until 2026-12-06).
 #
 # Prerequisites are listed in 32-concierge/fleet.yaml.
 apiVersion: fleet.cattle.io/v1alpha1

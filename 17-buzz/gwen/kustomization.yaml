@@ -67,10 +67,9 @@ configMapGenerator:
 # MODEL PROFILES (WP-01, gwen 0.10.0). One env file per front/research setup
 # in profile-<name>.env, keys GWEN_FRONT_* and GWEN_RESEARCH_* only. Files sit
 # at the bundle root: Fleet's kustomize refuses files in a subdirectory. This directory is
-# the ONE source for both instances of the gwen codebase: the same files are
-# generated into buzz (Gwen) and concierge (Alice), because a Fleet bundle
-# cannot read files outside its own directory. Rick 2026-12-02: Gwen and Alice
-# differ only in soul and skills.
+# Gwen's copy until she moves to 32-concierge. Alice's profiles come from
+# 32-concierge/files/profiles (ConfigMap bot-profiles) since 2026-12-06; keep
+# the two sets in step until this bundle is gone.
 #
 # The active one is named by the selector file /data/model-profile on each
 # PVC; switch it with /profile <name> in Telegram or
@@ -80,8 +79,7 @@ configMapGenerator:
 # and the service watches only the selector). Updating a profile body takes
 # effect on the next switch. README "Model profiles" in darthzen/gwen.
 #
-# GWEN_FRONT_API_KEY comes from each instance's Secret (envFrom: buzz/gwen,
-# concierge/alice) and is the OpenUncensored key; a profile cannot carry a
+# GWEN_FRONT_API_KEY comes from the Secret (envFrom: buzz/gwen) and is the OpenUncensored key; a profile cannot carry a
 # secret, since this repo is public. The service sends it only when
 # GWEN_FRONT_BASE_URL is set, so every other profile blanks it and the key
 # never reaches llama-server.
@@ -89,17 +87,6 @@ configMapGenerator:
   namespace: buzz
   options:
     disableNameSuffixHash: true
-  files:
-  - openrouter.env=profile-openrouter.env
-  - local.env=profile-local.env
-  - openuncensored.env=profile-openuncensored.env
-  - openrouter-alice.env=profile-openrouter-alice.env
-- name: gwen-profiles
-  namespace: concierge
-  options:
-    disableNameSuffixHash: true
-    labels:
-      app: alice
   files:
   - openrouter.env=profile-openrouter.env
   - local.env=profile-local.env

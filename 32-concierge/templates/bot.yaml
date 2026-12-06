@@ -1,0 +1,228 @@
+{{- /*
+One concierge bot per enabled entry in .Values.bots. Every bot is the same
+service (darthzen/gwen) in the same shape; see values.yaml for what varies.
+
+Never two pods as one bot: one Telegram bot token (getUpdates allows one
+poller), one Nostr identity, one writer on the volume. Hence Recreate.
+
+No probes: the service serves no HTTP. It exits if it cannot reach its
+adapters within 30 s of starting, and the Deployment restarts it.
+
+After a change here, let Fleet roll it; never `rollout restart` a
+Fleet-managed Deployment (it writes an annotation Fleet then reverts).
+*/ -}}
+{{- range $name, $bot := .Values.bots }}
+{{- if $bot.enabled }}
+{{- $needs := include "concierge.botNeeds" (dict "root" $ "name" $name "bot" $bot) | fromJsonArray }}
+{{- $sandbox := has "sandbox" $needs }}
+{{- if and $sandbox (not $bot.sandbox) }}
+{{- fail (printf "bot %s has a skill that needs the sandbox but no `sandbox:` block" $name) }}
+{{- end }}
+{{- if not ($.Files.Get (printf "files/profiles/%s.env" $bot.profile)) }}
+{{- fail (printf "bot %s: profile %q has no files/profiles/%s.env" $name $bot.profile $bot.profile) }}
+{{- end }}
+---
+# {{ $bot.name }}'s soul. Edit files/souls/{{ $bot.soul }} and push; read on
+# the next turn, no restart.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-persona
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: {{ $name }}
+data:
+  SOUL.md: |
+{{ $.Files.Get (printf "files/souls/%s" $bot.soul) | trimSuffix "\n" | indent 4 }}
+---
+# {{ $bot.name }}'s skills: the library entries this bot lists, one key each.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-skills
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: {{ $name }}
+data:
+{{- range $bot.skills }}
+{{- $s := index $.Values.skills . }}
+  {{ . }}.md: |
+{{ $.Files.Get (printf "files/skills/%s" $s.file) | trimSuffix "\n" | indent 4 }}
+{{- end }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-data
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: {{ $name }}
+  annotations:
+    # History, schedules, research jobs and the profile selector. Kept if the
+    # release is ever uninstalled; the PV is freezer (Retain) as well.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: freezer
+  {{- with $bot.volumeName }}
+  # Bound to an existing PV (moved from another namespace).
+  volumeName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: {{ $name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app: {{ $name }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      imagePullSecrets:
+      - name: harbor-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+      # The default model profile. Writes the selector only when the PVC has
+      # none, so a `/profile <name>` switch survives restarts.
+      - name: default-profile
+        image: {{ $.Values.image.repository }}:{{ $.Values.image.tag }}
+        imagePullPolicy: IfNotPresent
+        command:
+        - sh
+        - -c
+        - '[ -s /data/model-profile ] || printf "%s\n" "$PROFILE" > /data/model-profile'
+        env:
+        - name: PROFILE
+          value: {{ $bot.profile | quote }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests: {cpu: 10m, memory: 16Mi}
+          limits: {cpu: 100m, memory: 64Mi}
+        volumeMounts:
+        - name: data
+          mountPath: /data
+      containers:
+      - name: {{ $name }}
+        image: {{ $.Values.image.repository }}:{{ $.Values.image.tag }}
+        imagePullPolicy: IfNotPresent
+        env:
+        {{- $env := dict }}
+        {{- range $k, $v := $.Values.commonEnv }}{{ $_ := set $env $k $v }}{{ end }}
+        {{- $_ := set $env "GWEN_AGENT_NAME" $bot.name }}
+        {{- $_ := set $env "GWEN_ADAPTERS" $bot.adapters }}
+        {{- $_ := set $env "GWEN_SELF_BANK" $bot.selfBank }}
+        {{- $_ := set $env "GWEN_DATA_DIR" "/data" }}
+        {{- $_ := set $env "GWEN_PERSONA_FILE" "/persona/SOUL.md" }}
+        {{- $_ := set $env "GWEN_SKILLS_DIR" "/skills" }}
+        {{- $_ := set $env "GWEN_PROFILES_DIR" "/etc/gwen/profiles" }}
+        {{- $_ := set $env "GWEN_PROFILE_FILE" "/data/model-profile" }}
+        {{- if $sandbox }}
+        {{- $_ := set $env "GWEN_SANDBOX_HOST" (printf "%s-sandbox.%s.svc.cluster.local" $name $.Release.Namespace) }}
+        {{- $_ := set $env "GWEN_SANDBOX_KEY_FILE" "/sandbox-ssh/id_ed25519" }}
+        {{- $_ := set $env "GWEN_SANDBOX_HOST_KEY" $bot.sandbox.hostKey }}
+        {{- end }}
+        {{- range $k, $v := ($bot.env | default dict) }}{{ $_ := set $env $k $v }}{{ end }}
+        {{- range $k := keys $env | sortAlpha }}
+        - name: {{ $k }}
+          value: {{ index $env $k | toString | quote }}
+        {{- end }}
+        envFrom:
+        - secretRef:
+            name: {{ $bot.secret }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          {{- toYaml $.Values.resources | nindent 10 }}
+        volumeMounts:
+        - name: data
+          mountPath: /data
+        - name: tmp
+          mountPath: /tmp
+        - name: persona
+          mountPath: /persona
+          readOnly: true
+        - name: skills
+          mountPath: /skills
+          readOnly: true
+        - name: profiles
+          mountPath: /etc/gwen/profiles
+          readOnly: true
+        {{- if $sandbox }}
+        - name: sandbox-ssh
+          mountPath: /sandbox-ssh
+          readOnly: true
+        {{- end }}
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: {{ $name }}-data
+      - name: tmp
+        emptyDir: {}
+      - name: persona
+        configMap:
+          name: {{ $name }}-persona
+      - name: skills
+        configMap:
+          name: {{ $name }}-skills
+      - name: profiles
+        configMap:
+          name: bot-profiles
+      {{- if $sandbox }}
+      # Private half only, from the out-of-band Secret <bot>-sandbox-ssh.
+      # 0440 with fsGroup 1000 lets the service read it.
+      - name: sandbox-ssh
+        secret:
+          secretName: {{ $name }}-sandbox-ssh
+          defaultMode: 0440
+          items:
+          - key: id_ed25519
+            path: id_ed25519
+      {{- end }}
+{{- end }}
+{{- end }}
+---
+# Model profiles: one env file per profile, keys GWEN_FRONT_* and
+# GWEN_RESEARCH_* only, shared by every bot. A bot's active profile is the
+# selector /data/model-profile on its PVC. A changed file takes effect on the
+# next switch; this ConfigMap changing does not roll any pod.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bot-profiles
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: concierge
+data:
+{{- range $path, $_ := .Files.Glob "files/profiles/*.env" }}
+  {{ base $path }}: |
+{{ $.Files.Get $path | trimSuffix "\n" | indent 4 }}
+{{- end }}
