@@ -211,8 +211,10 @@ spec:
 {{- end }}
 ---
 # Model profiles: one env file per profile, keys GWEN_FRONT_* and
-# GWEN_RESEARCH_* only, shared by every bot. A bot's active profile is the
-# selector /data/model-profile on its PVC. A changed file takes effect on the
+# GWEN_RESEARCH_* only. A profile every bot may use is one shared file; a
+# setting that must differ per bot gets a per-bot file (<profile>-<bot>.env,
+# as openuncensored-gwen and openuncensored-alice do). A bot's active profile
+# is the selector /data/model-profile on its PVC. A changed file takes effect on the
 # next switch; this ConfigMap changing does not roll any pod.
 apiVersion: v1
 kind: ConfigMap
