@@ -5,6 +5,7 @@
 #   soul     files/souls/<bot>.md          -> ConfigMap <bot>-persona
 #   skills   names from the `skills:` library below -> ConfigMap <bot>-skills
 #   profile  a file in files/profiles/     -> seeded into /data/model-profile
+#            (per-bot files <profile>-<bot>.env where settings must differ)
 #
 # plus the identity it needs to exist at all (Telegram ids, Secret, Hindsight
 # bank, adapters). Anything else a bot can do comes from its skills: a skill
