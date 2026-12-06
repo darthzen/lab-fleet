@@ -54,8 +54,85 @@ resources:
 # skill's tools reach, from: sandbox, workspace-mcp, pipeline-mcp.
 skills:
   pipeline: {file: pipeline.md, needs: [pipeline-mcp]}
+  # Shell on the bot's own machine (sandbox_run).
+  build-image: {file: build-image.md, needs: [sandbox]}
+  documents: {file: documents.md, needs: [sandbox]}
+  github: {file: github.md, needs: [sandbox]}
+  kubernetes: {file: kubernetes.md, needs: [sandbox]}
+  long-files: {file: long-files.md, needs: [sandbox]}
+  model-hosting: {file: model-hosting.md, needs: [sandbox]}
+  # Google Workspace through workspace-mcp in this namespace.
+  google-workspace: {file: google-workspace.md, needs: [workspace-mcp]}
+  gmail-read: {file: gmail-read.md, needs: [workspace-mcp]}
+  gmail-send: {file: gmail-send.md, needs: [workspace-mcp]}
+  gmail-labels: {file: gmail-labels.md, needs: [workspace-mcp]}
+  google-calendar: {file: google-calendar.md, needs: [workspace-mcp]}
+  google-calendar-extras: {file: google-calendar-extras.md, needs: [workspace-mcp]}
+  google-drive-read: {file: google-drive-read.md, needs: [workspace-mcp]}
+  google-drive-write: {file: google-drive-write.md, needs: [workspace-mcp]}
+  google-docs-read: {file: google-docs-read.md, needs: [workspace-mcp]}
+  google-docs-write: {file: google-docs-write.md, needs: [workspace-mcp]}
+  google-docs-format: {file: google-docs-format.md, needs: [workspace-mcp]}
+  google-docs-batch: {file: google-docs-batch.md, needs: [workspace-mcp]}
+  google-sheets: {file: google-sheets.md, needs: [workspace-mcp]}
+  google-sheets-format: {file: google-sheets-format.md, needs: [workspace-mcp]}
+  google-slides: {file: google-slides.md, needs: [workspace-mcp]}
+  # Procedures over other skills, or tools outside this namespace.
+  calendar: {file: calendar.md}
+  email-triage: {file: email-triage.md}
+  daily-briefing: {file: daily-briefing.md}
+  writing-a-spec: {file: writing-a-spec.md}
+  # The oracle MCP server is 09-mcp/oracle, namespace ai.
+  oracle: {file: oracle.md}
 
 bots:
+  gwen:
+    enabled: true
+    # Rick's concierge. Buzz and Telegram; her own machine; Google Workspace;
+    # GitHub as darthzen. Moved from 17-buzz/gwen (namespace buzz) 2026-12-06.
+    name: Gwen
+    soul: gwen.md
+    profile: openrouter
+    skills: [build-image, github, kubernetes, model-hosting, documents,
+             google-workspace, gmail-read, gmail-send, gmail-labels,
+             google-calendar, google-calendar-extras, google-drive-read,
+             google-drive-write, google-docs-read, google-docs-write,
+             google-docs-format, google-docs-batch, google-sheets,
+             google-sheets-format, google-slides, calendar, email-triage,
+             daily-briefing, long-files, writing-a-spec, oracle]
+    # Telegram added 2026-11-22: the Buzz iPhone app has no push for a
+    # self-hosted relay. She runs on both; each keeps its own history.
+    adapters: buzz,telegram
+    selfBank: gwen
+    # Envs from this Secret: BUZZ_PRIVATE_KEY, OPENROUTER_API_KEY,
+    # HINDSIGHT_API_KEY, TELEGRAM_BOT_TOKEN, GITHUB_TOKEN, GWEN_FRONT_API_KEY,
+    # CLOCKWORK_TOKEN. See gwen.secret.example.yaml.txt.
+    secret: gwen
+    # Her PV from namespace buzz (freezer, Retain), rebound at the move.
+    volumeName: pvc-cece24b9-bfef-427d-ab36-8c0aa95b098a
+    # Her machine: a systemd-nspawn container `gwen` on sdf1, outside
+    # Kubernetes, sshd on the host network at 2223. Read templates/sandbox.yaml.
+    sandbox:
+      address: 192.168.7.149
+      port: 2223
+      # Pinned ed25519 host key. A REBUILT machine has a new one; replace with
+      # `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` run there.
+      hostKey: "SHA256:75ArslEV+OzYEM5kd+w8mUXfZIDX2K8jAAXW56fVgZw"
+      # Rick 2026-11-23: cluster-admin, through kubectl on her machine.
+      clusterAdmin: true
+    env:
+      # Rick's numeric Telegram id (@darthzen42), private chat only.
+      TELEGRAM_OWNER: "8348730308"
+      # Alice's bot, @darthzen_alicebot (getMe).
+      TELEGRAM_PEERS: "9206722802"
+      # Public URL, not the in-cluster Service: the relay binds one community
+      # per request Host (17-buzz/relay/values.yaml).
+      BUZZ_RELAY_URL: wss://buzz.ash4d.com
+      # Rick; same as ownerPubkey in 17-buzz/relay/values.yaml.
+      BUZZ_OWNER_PUBKEY: 94005a8c7fd13215b1191163c0990d406aa50886893819015aa03fd35ac0a075
+      # Background research worker. Plain slug, so ZDR comes from the
+      # service; Rick 2026-11-22: move to @preset/gwen-research once it exists.
+      GWEN_RESEARCH_MODEL: google/gemini-4-hydrogen
   alice:
     enabled: true
     # Tapestry pipeline coordinator. Acts only through the pipeline skill;
@@ -77,9 +154,20 @@ bots:
 # pipeline-mcp (darthzen/tapestry): Alice's tool server. Rendered when an
 # enabled bot has a skill that needs it.
 pipelineMcp:
-  image: registry.ash4d.com/ash4d-lab/pipeline-mcp:0.5.0@sha256:41e019414e0cb8e82c853da0a2076e25f5fdc94b03d944f201b552c5fde4a376
-  # The bot whose model profile it switches by exec. pipeline-mcp's own code
-  # names the namespace (src/core.ts GWEN); keep the two in step.
+  # 0.6.0+ reads GWEN_NAMESPACE (0.5.0 hardcoded buzz). Built from tapestry
+  # c534bfe by git archive into kaniko (the repo is private).
+  image: registry.ash4d.com/ash4d-lab/pipeline-mcp:0.6.0@sha256:309b79924d1631e40f946b91080f3105afb8a024aadc5f5eb54e0906039ea258
+  # The bot whose model profile it switches by exec: RBAC scope here, and
+  # GWEN_NAMESPACE / GWEN_DEPLOYMENT in the container.
   gwen:
-    namespace: buzz
+    namespace: concierge
     deployment: gwen
+
+# Google Workspace MCP (Gmail, Calendar, Drive, Docs, Sheets, Slides).
+# Rendered when an enabled bot has a skill that needs it. Read
+# templates/workspace-mcp.yaml.
+workspaceMcp:
+  image: ghcr.io/taylorwilsdon/google_workspace_mcp:2.6.0@sha256:0eefaf1da2a8625e16903ff2461cb6685e745fac1ceae1a85a61406f9376265d
+  # Its OAuth token PV from namespace buzz (freezer, Retain), rebound at the
+  # move, so no new Google consent.
+  volumeName: pvc-9e9b4a64-0460-49a2-aaf9-26fdf54c2cf8

@@ -1,7 +1,7 @@
 ---
 name: google-docs-format
 description: Tables, paragraph styles, headers, footers and tabs in a Google Doc. Load only for layout work on a Doc.
-mcp: workspace http://workspace-mcp.buzz.svc.cluster.local:8000/mcp tools=create_table_with_data,debug_table_structure,update_paragraph_style,update_doc_headers_footers,manage_doc_tab
+mcp: workspace http://workspace-mcp.concierge.svc.cluster.local:8000/mcp tools=create_table_with_data,debug_table_structure,update_paragraph_style,update_doc_headers_footers,manage_doc_tab
 ---
 These tools are on the MCP server `workspace`, called with skill_tool. Every call passes `user_google_email`: `rick@theashfords.org` unless Rick names another account. Never guess an address.
 

@@ -1,7 +1,7 @@
 ---
 name: gmail-labels
 description: Label, mark read, archive or trash Gmail messages, and manage Gmail labels and filters. Load only when mail is to be organised.
-mcp: workspace http://workspace-mcp.buzz.svc.cluster.local:8000/mcp tools=list_gmail_labels,list_gmail_filters,modify_gmail_message_labels,batch_modify_gmail_message_labels,manage_gmail_label,manage_gmail_filter
+mcp: workspace http://workspace-mcp.concierge.svc.cluster.local:8000/mcp tools=list_gmail_labels,list_gmail_filters,modify_gmail_message_labels,batch_modify_gmail_message_labels,manage_gmail_label,manage_gmail_filter
 ---
 These tools are on the MCP server `workspace`, called with skill_tool. Every call passes `user_google_email`: `rick@theashfords.org` unless Rick names another account. Never guess an address.
 

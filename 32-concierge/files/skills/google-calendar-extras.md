@@ -1,7 +1,7 @@
 ---
 name: google-calendar-extras
 description: Create a secondary Google calendar, change who a calendar is shared with, or set focus-time and out-of-office blocks. Rarely needed.
-mcp: workspace http://workspace-mcp.buzz.svc.cluster.local:8000/mcp tools=manage_calendar,manage_focus_time,manage_out_of_office
+mcp: workspace http://workspace-mcp.concierge.svc.cluster.local:8000/mcp tools=manage_calendar,manage_focus_time,manage_out_of_office
 ---
 These tools are on the MCP server `workspace`, called with skill_tool. Every call passes `user_google_email`: `rick@theashfords.org` unless Rick names another account. Never guess an address.
 

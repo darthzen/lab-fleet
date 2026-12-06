@@ -1,7 +1,7 @@
 ---
 name: google-sheets
 description: Find, read, create and fill Google Sheets: cell values, table rows, comments, importing a file. Load for any job with spreadsheet data.
-mcp: workspace http://workspace-mcp.buzz.svc.cluster.local:8000/mcp tools=list_spreadsheets,get_spreadsheet_info,read_sheet_values,modify_sheet_values,create_spreadsheet,create_sheet,list_sheet_tables,append_table_rows,import_to_google_sheets,list_spreadsheet_comments,manage_spreadsheet_comment
+mcp: workspace http://workspace-mcp.concierge.svc.cluster.local:8000/mcp tools=list_spreadsheets,get_spreadsheet_info,read_sheet_values,modify_sheet_values,create_spreadsheet,create_sheet,list_sheet_tables,append_table_rows,import_to_google_sheets,list_spreadsheet_comments,manage_spreadsheet_comment
 ---
 These tools are on the MCP server `workspace`, called with skill_tool. Every call passes `user_google_email`: `rick@theashfords.org` unless Rick names another account. Never guess an address.
 

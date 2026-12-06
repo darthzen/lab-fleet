@@ -58,12 +58,13 @@ adopted, rolled back, or paused independently of every other.
 | `lab-ash4d-origin` | `ash4d-origin` | `16-ash4d-origin` | low |
 | `lab-hermes` | `hermes` | `10-hermes` | low–med — needs `hermes-webui` Secret |
 | `lab-ai` | `ai` | 11 paths (04→09, 21, 26) | med — **no `.yaml` file, staged by hand — see below** |
-| `lab-buzz` | `buzz` | `17-buzz/minio`, `17-buzz/relay` (siblings since the 2026-11-12 rebuild), `17-buzz/gwen` (agent; own service `darthzen/gwen` since 2026-11-22) | med — stateful; needs `buzz-relay` + `buzz-minio-root` Secrets, and `gwen` + `harbor-pull` for the agent |
+| `lab-buzz` | `buzz` | `17-buzz/minio`, `17-buzz/relay` (siblings since the 2026-11-12 rebuild) | med — stateful; needs `buzz-relay` + `buzz-minio-root` Secrets |
 | `lab-cloudflare-tunnel` | `cloudflare-tunnel` | `23-cloudflare-tunnel` | low for the cluster, **high stakes for the public site** — **fresh install, not an adoption**; needs `cloudflared-credentials` Secret |
 | `lab-openai-tunnel` | `openai-tunnel` | `24-openai-tunnel` | low — **fresh install, not an adoption**; one stateless pod; needs `tunnel-client-credentials` Secret |
 | `lab-firecrawl` | `firecrawl` | `25-firecrawl` | med — **fresh install, not an adoption**; needs `firecrawl-nuq-postgres` Secret + DNS |
 | `lab-searxng` | `searxng` | `27-searxng` | low — **fresh install**; needs `searxng-secret` Secret + DNS |
 | `lab-clockwork` | `clockwork` | `30-clockwork` (in-repo Helm chart) | low — **fresh install, NOT APPLIED yet** (image arrives with Clockwork WP-16); needs `clockwork` + `harbor-pull` Secrets + DNS |
+| `lab-concierge` | `concierge` | `32-concierge` (in-repo Helm chart: the bots, Gwen and Alice, from one codebase) | med — PVCs per bot; Secrets per bot + `harbor-pull`, `pipeline-mcp`, `workspace-mcp`, `gwen-sandbox-ssh` |
 | `lab-tesla-dash` | `tesla-dash` | `31-tesla-dash` | low — **fresh install**; stateless; needs namespace + `harbor-pull` Secret + DNS, and a cloudflared restart to pick up its tunnel rule |
 | `lab-kubevirt` | `kubevirt` | `28-kubevirt/operator`, then `28-kubevirt/cr` (siblings) | med — **fresh install**; owns the KubeVirt CRD, never remove a path |
 | `lab-cdi` | `cdi` | `29-cdi/operator`, then `29-cdi/cr` (siblings) | med — **fresh install**; owns the CDI CRD, never remove a path |

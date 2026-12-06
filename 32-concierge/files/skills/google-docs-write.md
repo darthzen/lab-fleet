@@ -1,7 +1,7 @@
 ---
 name: google-docs-write
 description: Create a Google Doc, import a file as one, and change its text, images and comments. Load to write or change what a Doc says.
-mcp: workspace http://workspace-mcp.buzz.svc.cluster.local:8000/mcp tools=create_doc,import_to_google_doc,modify_doc_text,find_and_replace_doc,insert_doc_elements,insert_doc_image,manage_document_comment
+mcp: workspace http://workspace-mcp.concierge.svc.cluster.local:8000/mcp tools=create_doc,import_to_google_doc,modify_doc_text,find_and_replace_doc,insert_doc_elements,insert_doc_image,manage_document_comment
 ---
 These tools are on the MCP server `workspace`, called with skill_tool. Every call passes `user_google_email`: `rick@theashfords.org` unless Rick names another account. Never guess an address.
 
