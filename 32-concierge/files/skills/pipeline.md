@@ -110,7 +110,12 @@ txt2img gets the costume right but not the face.
 
 - The reference must already be in ComfyUI's input directory; you pass its
   bare file name. Rick or Claude places it there. Installed so far:
-  `alice-reference.png` (full figure) and `alice-face.png` (face crop).
+  `alice-reference.png` (full figure) and `alice-face.png` (face crop);
+  `gwen-face-v3.png` (Gwen's face crop — v2 read gaunt and is superseded);
+  `gwen-reference.png` (Gwen's full figure).
+- Each pose needs its own keypoints image (`alice-kps-*.png`; Gwen's come from
+  mkkps5.py and mkkps6.py in `~/Developer/char3d`). Profile and from-behind
+  rows take `faceid_plusv2` or no face lock: InstantID is weak on those.
 - `face_method`:
   - `instantid` — the strongest likeness. Pass `face_image` (the face crop
     works best) and `face_kps_image` (the full reference: the head angle and
