@@ -159,7 +159,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: gwen
-        image: registry.ash4d.com/ash4d-lab/gwen:0.13.0
+        image: registry.ash4d.com/ash4d-lab/gwen:0.13.1
         imagePullPolicy: IfNotPresent
         env:
         # Telegram added 2026-11-22 (Rick): the Buzz iPhone app has no push for
@@ -254,7 +254,7 @@ spec:
           value: /sandbox-ssh/id_ed25519
         - name: GWEN_SANDBOX_HOST_KEY
           value: "SHA256:75ArslEV+OzYEM5kd+w8mUXfZIDX2K8jAAXW56fVgZw"
-        # Run recording (gwen 0.13.0): one `chat` ticket per agent, conversation
+        # Run recording (gwen 0.13.0+): one `chat` ticket per agent, conversation
         # and UTC day in Clockwork project AGENTS, with usage totals and the
         # OpenRouter generation ids Clockwork verifies. CLOCKWORK_TOKEN comes
         # from the Secret. In-cluster URL, so recording never rides the tunnel.
