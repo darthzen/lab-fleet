@@ -47,17 +47,22 @@ sends images to Rick.
 Your MCP client times out at 120 s, so long work is submit, then poll.
 
 - `comfyui_status` — whether ComfyUI is reachable and ready, its queue, and
-  the installed models (`checkpoints`, `loras`, `vae`). Scaled to 0 reports
+  the installed models (`checkpoints`, `loras`, `vae`, `diffusion_models`,
+  `text_encoders`). Scaled to 0 reports
   `reachable: false`; that is a status, not a failure.
 - `model_install {url, folder, filename, sha256}` — starts a download Job and
-  returns its name at once. `folder` is `checkpoints`, `loras` or `vae`.
+  returns its name at once. `folder` is `checkpoints`, `loras`, `vae`,
+  `diffusion_models` or `text_encoders`.
 - `job_status {name}` — the download Job's state and its last log lines.
 - `comfyui_render {checkpoint, prompt, ...}` — queues a render and returns
   `prompt_id` and the seed at once. For a character whose face must match a
   reference picture, add the face options (see "Face reference" below). For
   a character with a trained LoRA, add `lora` (see "Character LoRA" below).
+  For a book character on Chroma1-HD, add `model_type: chroma` (see
+  "Chroma1-HD" below).
 - `comfyui_result {prompt_id, run}` — the render's status, image files and
-  `ckpt_name` and `loras` (the checkpoint and LoRAs that actually ran). Passing `run` also sends
+  `ckpt_name`, `seed` and `loras` (the model file, seed and LoRAs that
+  actually ran). Passing `run` also sends
   the Clockwork heartbeat for that run.
 - `send_images {files, caption?}` — sends 1 to 10 images straight to Rick on
   Telegram.
@@ -147,6 +152,38 @@ Use this when Rick asks for a render with a character's trained LoRA.
   asked for, and record the LoRA name and strength in the ticket and run
   metadata. If `loras` is empty or different, report that and do not count
   the render.
+
+## Chroma1-HD
+
+Book characters (Mel, Sam and the rest of the Warlock cast) render on
+Chroma1-HD, not iLustMix (Rick's decision, 2026-12-06). Alice and Gwen and
+their LoRAs stay on iLustMix.
+
+- Pass `model_type: chroma` and `checkpoint: Chroma1-HD.safetensors` (a file
+  in `models/diffusion_models`, not `checkpoints`). The text encoder
+  (`t5xxl_fp16.safetensors`) and VAE (`ae.safetensors`) are the defaults and
+  are already installed: leave `text_encoder` and `vae` out.
+- Leave `steps` (26), `cfg` (3.8), `sampler` (euler) and `scheduler` (beta)
+  at their defaults unless Rick asks. `scheduler` only accepts `beta`. Width
+  and height must be multiples of 16 (832x1216 and 1024x1024 both work).
+- Face options are SDXL-only and are rejected with `model_type: chroma`.
+  `lora` works.
+- Prompts are natural-language sentences, not tag lists. Send the prompt and
+  negative exactly as Rick or Claude wrote them.
+- Chroma is slower than SDXL. Keep polling `comfyui_result` with `run` every
+  60 s or less; a single image can take several minutes.
+- `render_run_finish` takes `model_used` = `ckpt_name` from `comfyui_result`,
+  which for Chroma is `Chroma1-HD.safetensors`. Record `model_type: chroma` in
+  the ticket and run metadata.
+- If `comfyui_result` reports success but the image is black or noise, report
+  it as a failed render (the V100s run Chroma in fp16, and NaN output is a
+  known risk), and do not count it.
+- Installing it, if `comfyui_status` does not list it under
+  `diffusion_models`: `model_install` with
+  url `https://huggingface.co/lodestones/Chroma1-HD/resolve/main/Chroma1-HD.safetensors`,
+  folder `diffusion_models`, filename `Chroma1-HD.safetensors`, sha256
+  `d446d9695d08276f61e53653e025289dd96f7a489c27982a1fa54ecabc06642a`
+  (17.8 GB: poll `job_status` for up to an hour).
 
 ## Dataset and trial batches
 
