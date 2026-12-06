@@ -10,8 +10,8 @@
 # A skill's `needs` brings up what its tools reach: the bot's sandbox machine,
 # workspace-mcp, pipeline-mcp.
 #
-# Bots today: Alice (Tapestry pipeline coordinator, Telegram only).
-# Gwen still runs from 17-buzz/gwen until she moves here (phase 2).
+# Bots today: Gwen (Rick's concierge; Buzz and Telegram; moved from 17-buzz
+# on 2026-12-06) and Alice (Tapestry pipeline coordinator, Telegram only).
 #
 # The GitRepo that deploys this folder is
 # 14-cluster-mgmt/gitrepos/lab-concierge.yaml. No releaseName on purpose: the

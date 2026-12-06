@@ -1,7 +1,7 @@
 ---
 name: gmail-send
 description: Draft an email or a reply in Rick's Gmail, and send one when Rick said to send it. Load only when a message is to be written.
-mcp: workspace http://workspace-mcp.buzz.svc.cluster.local:8000/mcp tools=draft_gmail_message,send_gmail_message
+mcp: workspace http://workspace-mcp.concierge.svc.cluster.local:8000/mcp tools=draft_gmail_message,send_gmail_message
 ---
 These tools are on the MCP server `workspace`, called with skill_tool. Every call passes `user_google_email`: `rick@theashfords.org` unless Rick names another account. Never guess an address.
 

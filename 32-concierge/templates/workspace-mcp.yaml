@@ -5,7 +5,7 @@
 # MCP_ENABLE_OAUTH21 unset). The per-account Google OAuth token is what
 # authorises API calls; the endpoint itself is open to anything that can reach
 # the Service. That is why the Service stays ClusterIP: only pods in the
-# cluster can talk to it, and we only give the buzz namespace a path.
+# cluster can talk to it, and only this namespace's bots are pointed at it.
 #
 # CREDENTIALS. The Google OAuth token and refresh token are written to
 # /home/app/.google_workspace_mcp/credentials (WORKSPACE_MCP_CREDENTIALS_DIR).
@@ -15,7 +15,7 @@
 #
 # ONE-TIME CONSENT. On first run the server needs a one-time Google OAuth
 # consent. From your laptop:
-#   kubectl -n buzz port-forward svc/workspace-mcp 8000:8000
+#   kubectl -n concierge port-forward svc/workspace-mcp 8000:8000
 # then open http://localhost:8000/oauth/authorize in a browser (the redirect
 # URI is http://localhost:8000/oauth2callback, OAUTHLIB_INSECURE_TRANSPORT=1).
 # Complete the consent; the token is written to the PVC. Subsequent pods
@@ -30,15 +30,23 @@
 #
 # After changing this file, let Fleet roll it; never `rollout restart` a
 # Fleet-managed Deployment (it writes an annotation Fleet then reverts).
+{{- $needs := include "concierge.allNeeds" . | fromJsonArray }}
+{{- if has "workspace-mcp" $needs }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: workspace-mcp-credentials
-  namespace: buzz
+  namespace: {{ .Release.Namespace }}
   labels:
     app: workspace-mcp
+  annotations:
+    # The Google OAuth refresh token; losing it means a new consent.
+    helm.sh/resource-policy: keep
 spec:
   accessModes: ["ReadWriteOnce"]
+  {{- with .Values.workspaceMcp.volumeName }}
+  volumeName: {{ . }}
+  {{- end }}
   storageClassName: freezer
   resources:
     requests:
@@ -48,7 +56,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: workspace-mcp
-  namespace: buzz
+  namespace: {{ .Release.Namespace }}
   labels:
     app: workspace-mcp
 spec:
@@ -75,7 +83,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: workspace-mcp
-        image: ghcr.io/taylorwilsdon/google_workspace_mcp:2.6.0@sha256:0eefaf1da2a8625e16903ff2461cb6685e745fac1ceae1a85a61406f9376265d
+        image: {{ .Values.workspaceMcp.image }}
         imagePullPolicy: IfNotPresent
         env:
         # Bind address and port. The container's CMD already runs with
@@ -134,7 +142,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: workspace-mcp
-  namespace: buzz
+  namespace: {{ .Release.Namespace }}
   labels:
     app: workspace-mcp
 spec:
@@ -146,3 +154,4 @@ spec:
     port: 8000
     targetPort: 8000
     protocol: TCP
+{{- end }}

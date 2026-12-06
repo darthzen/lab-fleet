@@ -4,7 +4,7 @@
 # (Responses API). The preset holds the model, the server tools (web search,
 # web fetch, Fusion) and the system prompt; the server adds no prompt.
 #
-# Built for Gwen (17-buzz/gwen), who runs on a local model and can loop on a
+# Built for Gwen (32-concierge), who runs on a local model and can loop on a
 # failing shell or test step: after two failures on one step she asks here
 # before a third attempt. It is not hers alone; any agent in the cluster can
 # call it.

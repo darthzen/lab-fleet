@@ -1,0 +1,108 @@
+{{- /*
+A bot's own machine, for bots with a skill that needs the sandbox.
+
+The machine is OUTSIDE Kubernetes (Gwen's: a systemd-nspawn container `gwen`
+on sdf1, host network, sshd on 2223; config /etc/systemd/nspawn/gwen.nspawn;
+`machinectl` / `systemctl {start,stop} systemd-nspawn@gwen`). Its setup, what
+is installed by hand and how it differs from the old KubeVirt VM are in the
+history of 17-buzz/gwen-sandbox/fleet.yaml (removed 2026-12-06). BACKUP: none.
+
+Rendered per bot:
+  Service <bot>-sandbox (no selector) + EndpointSlice -> the machine's sshd.
+    The bot's sandbox_run tool reaches <bot>-sandbox.<ns>.svc:22.
+  ServiceAccount <bot> + long-lived token Secret <bot>-token: the identity
+    kubectl uses on the machine (~/.kube/config there, mode 0600).
+  ClusterRoleBinding concierge-<bot>-cluster-admin, when clusterAdmin: true.
+
+🔴 cluster-admin is every right in the cluster, including every Secret, and
+the bot's front model reads web pages. TO TAKE IT AWAY: clusterAdmin: false
+(she keeps a login with no rights) or delete Secret <bot>-token (the token
+stops at once; Fleet recreates it with a new value). TO ROTATE: delete the
+Secret, then put the new value in the machine's kubeconfig:
+  kubectl -n concierge get secret <bot>-token -o jsonpath='{.data.token}' | base64 -d
+
+The SSH key is out of band: Secret <bot>-sandbox-ssh, from
+~/Developer/keys/<bot>-sandbox/ (Gwen: ~/Developer/keys/gwen-sandbox/):
+  kubectl -n concierge create secret generic gwen-sandbox-ssh \
+    --from-file=id_ed25519=$HOME/Developer/keys/gwen-sandbox/id_ed25519 \
+    --from-file=id_ed25519.pub=$HOME/Developer/keys/gwen-sandbox/id_ed25519.pub
+*/ -}}
+{{- range $name, $bot := .Values.bots }}
+{{- if $bot.enabled }}
+{{- $needs := include "concierge.botNeeds" (dict "root" $ "name" $name "bot" $bot) | fromJsonArray }}
+{{- if has "sandbox" $needs }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-sandbox
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: {{ $name }}-sandbox
+spec:
+  type: ClusterIP
+  ports:
+  - name: ssh
+    port: 22
+    targetPort: {{ $bot.sandbox.port }}
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: {{ $name }}-sandbox-host
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: {{ $name }}-sandbox
+    kubernetes.io/service-name: {{ $name }}-sandbox
+    endpointslice.kubernetes.io/managed-by: fleet
+addressType: IPv4
+ports:
+- name: ssh
+  protocol: TCP
+  port: {{ $bot.sandbox.port }}
+endpoints:
+- addresses:
+  - {{ $bot.sandbox.address }}
+  conditions:
+    ready: true
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: {{ $name }}-sandbox
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}-token
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: {{ $name }}-sandbox
+  annotations:
+    kubernetes.io/service-account.name: {{ $name }}
+type: kubernetes.io/service-account-token
+{{- if $bot.sandbox.clusterAdmin }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  # Prefixed: the old buzz binding was `gwen-cluster-admin`, and a cluster-
+  # scoped name shared with an uninstalled release would be deleted with it.
+  name: concierge-{{ $name }}-cluster-admin
+  labels:
+    app: {{ $name }}-sandbox
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+- kind: ServiceAccount
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

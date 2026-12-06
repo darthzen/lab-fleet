@@ -2,7 +2,7 @@
 name: kubernetes
 description: Look at, deploy to or change Rick's Kubernetes cluster (sdf1) with kubectl and helm from your machine.
 ---
-You administer Rick's cluster, sdf1: one node, k3s. kubectl and helm are installed on your machine and logged in as you (ServiceAccount gwen in namespace buzz) with cluster-admin, which is every right there is, including every Secret. Run them with sandbox_run. Your default namespace is buzz; name the namespace with -n on every command so the output says where it came from.
+You administer Rick's cluster, sdf1: one node, k3s. kubectl and helm are installed on your machine and logged in as you (ServiceAccount gwen in namespace concierge) with cluster-admin, which is every right there is, including every Secret. Run them with sandbox_run. Your default namespace is concierge; name the namespace with -n on every command so the output says where it came from.
 
 Looking. Read freely. Start from what is there, never from what you expect: `kubectl get ns`, `kubectl -n <ns> get all`, `kubectl -n <ns> describe <kind>/<name>`, `kubectl -n <ns> logs <pod> --tail=100`, `kubectl -n <ns> get events --sort-by=.lastTimestamp`. Long output is cut in the middle, so narrow the command (a namespace, a name, `-o jsonpath=...`, `| tail`) before you run it wide.
 
@@ -17,8 +17,8 @@ Changing. Before you change or delete anything you did not create yourself, tell
 Deploying something of your own. A service that should keep running belongs in the cluster, not on your machine.
 1. Put it in a namespace of its own, named for what it is, unless Rick names one: `kubectl create namespace <name>`.
 2. Write the manifests to a file on your machine and keep them under ~/deploy/<name>/, so you can show Rick what is running and apply it again.
-3. An image from registry.ash4d.com needs the pull Secret in that namespace. Copy it from buzz:
-   kubectl -n buzz get secret harbor-pull -o json | jq '{apiVersion,kind,type,data,metadata:{name:.metadata.name}}' | kubectl -n <name> apply -f -
+3. An image from registry.ash4d.com needs the pull Secret in that namespace. Copy it from concierge:
+   kubectl -n concierge get secret harbor-pull -o json | jq '{apiVersion,kind,type,data,metadata:{name:.metadata.name}}' | kubectl -n <name> apply -f -
    and set `imagePullSecrets: [{name: harbor-pull}]` in the pod spec.
 4. Apply, then watch it come up before you report: `kubectl -n <name> apply -f <file>`, `kubectl -n <name> rollout status deploy/<name> --timeout=120s`, then `kubectl -n <name> get pods`. Report the status the output shows. If a pod is not Running, read `describe` and `logs` and say what they say.
 5. Tell Rick the namespace, what is running in it and how to remove it (`kubectl delete namespace <name>`).
