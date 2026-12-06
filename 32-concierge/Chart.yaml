@@ -1,0 +1,7 @@
+apiVersion: v2
+name: concierge
+description: The concierge bots (Gwen, Alice) — instances of one service, github.com/darthzen/gwen, differing in soul, skills and model profile
+type: application
+version: 0.1.0
+appVersion: "0.13.1"
+home: https://github.com/darthzen/gwen

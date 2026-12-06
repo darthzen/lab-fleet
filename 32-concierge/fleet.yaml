@@ -1,24 +1,34 @@
-# Fleet bundle — Alice, the Tapestry pipeline coordinator (namespace concierge).
-# Raw manifests through kustomize; kustomization.yaml generates her persona
-# and skills ConfigMaps from SOUL.md and pipeline.md.
+# Fleet bundle — the concierge bots (local Helm chart; this directory IS the
+# chart, like 30-clockwork). Namespace concierge.
 #
-# She is a second instance of the gwen service (github.com/darthzen/gwen),
-# talking to Rick in Telegram. She acts only through the `pipeline` skill,
-# which speaks to the pipeline-mcp server in this same namespace. She never
-# reads or repeats book text: the pipeline's content stays in Clockwork.
+# ONE CODEBASE, SEVERAL BOTS (Rick, 2026-12-06). Every bot is an instance of
+# the same service, github.com/darthzen/gwen, rendered from one template
+# (templates/bot.yaml). A bot is an entry under `bots:` in values.yaml and
+# differs from the others only in its soul (files/souls/), the skills it
+# lists from the library (files/skills/) and its default model profile
+# (files/profiles/), plus the identity it needs (Secret, Telegram ids, bank).
+# A skill's `needs` brings up what its tools reach: the bot's sandbox machine,
+# workspace-mcp, pipeline-mcp.
 #
-# Sibling of 17-buzz/gwen. The GitRepo that deploys this folder is
-# 14-cluster-mgmt/gitrepos/lab-concierge.yaml.
+# Bots today: Alice (Tapestry pipeline coordinator, Telegram only).
+# Gwen still runs from 17-buzz/gwen until she moves here (phase 2).
 #
-# PREREQUISITES, all out of band (in the order they are done):
-#   1. Create the Clockwork agent `alice` and her token, stored in
-#      ~/Developer/keys/clockwork/alice.token.
-#   2. Generate ~/Developer/keys/concierge/pipeline-mcp.token.
-#   3. Create the namespace `concierge`, then the Secrets `alice`,
-#      `pipeline-mcp` and `harbor-pull` in it, from the key files
-#      (see the two *.secret.example.yaml.txt files in this directory).
-#   4. After the merge, run:
-#      kubectl --context rancher apply -f 14-cluster-mgmt/gitrepos/lab-concierge.yaml
+# The GitRepo that deploys this folder is
+# 14-cluster-mgmt/gitrepos/lab-concierge.yaml. No releaseName on purpose: the
+# release keeps the name it had as a kustomize bundle
+# (lab-concierge-32-concierge), so the switch to a chart is an upgrade in
+# place and alice-data is never touched.
+#
+# PREREQUISITES PER BOT, all out of band:
+#   1. Clockwork agent <bot> and its token in ~/Developer/keys/clockwork/.
+#   2. Secret <bot> in this namespace (see <bot>.secret.example.yaml.txt).
+#   3. For a bot with a sandbox skill: Secret <bot>-sandbox-ssh.
+# ONCE for the namespace: Secrets `harbor-pull` and, for pipeline-mcp,
+# `pipeline-mcp` (pipeline-mcp.secret.example.yaml.txt).
+#
+# DATA: each bot's PVC carries helm.sh/resource-policy: keep and sits on
+# freezer (Retain). To pause a bot set `enabled: false`; its PVC stays. To
+# pause everything, spec.paused on the GitRepo; do not remove the path.
 defaultNamespace: concierge
 
 helm:

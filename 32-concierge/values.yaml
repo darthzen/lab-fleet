@@ -1,0 +1,85 @@
+# The concierge bots. ONE codebase (github.com/darthzen/gwen, one image) and
+# ONE template (templates/bot.yaml). A bot is an entry under `bots:` and
+# differs from the others in three things (Rick, 2026-12-06):
+#
+#   soul     files/souls/<bot>.md          -> ConfigMap <bot>-persona
+#   skills   names from the `skills:` library below -> ConfigMap <bot>-skills
+#   profile  a file in files/profiles/     -> seeded into /data/model-profile
+#
+# plus the identity it needs to exist at all (Telegram ids, Secret, Hindsight
+# bank, adapters). Anything else a bot can do comes from its skills: a skill
+# that `needs` the sandbox gives the bot its machine, one that needs
+# workspace-mcp or pipeline-mcp brings that server up in this namespace.
+#
+# TO ADD A BOT: soul file, Secret <bot> (see *.secret.example.yaml.txt), a
+# Clockwork agent if it records runs, and an entry under `bots:`.
+# TO CHANGE A SOUL OR SKILL: edit the file, commit, push. No pod roll; the
+# bot reads it on its next turn (gwen 0.9.5+). Fixed ConfigMap names, no
+# checksum annotations, on purpose.
+# TO CHANGE A PROFILE: the file names the DEFAULT, written only when the PVC
+# has no selector. Switching a running bot is `/profile <name>` in Telegram.
+
+image:
+  repository: registry.ash4d.com/ash4d-lab/gwen
+  tag: "0.13.1"
+
+# Every bot gets these. Per-bot `env` adds to or overrides them. Each limit is
+# explained in the history of 17-buzz/gwen/gwen.yaml (2026-11-23 .. 12-01);
+# Rick 2026-12-02: Alice's limits equal Gwen's.
+commonEnv:
+  GWEN_TIMEZONE: America/Chicago
+  GWEN_FRONT_MAX_STEPS: "64"
+  # 1 + 64*3 history items for a full-length run.
+  GWEN_HANDOFF_ITEMS: "200"
+  # The oracle (09-mcp/oracle) can take minutes.
+  GWEN_MCP_CALL_TIMEOUT_MS: "330000"
+  GWEN_FRONT_IDLE_TIMEOUT_MS: "600000"
+  GWEN_FRONT_TIMEOUT_MS: "900000"
+  GWEN_HISTORY_MAX_CHARS: "120000"
+  GWEN_HISTORY_MAX_RESULT_CHARS: "20000"
+  GWEN_USER_BANK: default
+  GWEN_LIBRARY_BANK: library
+  # Run recording (gwen 0.13.0+); in-cluster so it never rides the tunnel.
+  CLOCKWORK_URL: http://clockwork.clockwork.svc.cluster.local:8080
+  # The Concierges Telegram group (gwen 0.12.0). Basic group: if Telegram ever
+  # upgrades it to a supergroup the id changes and the log says so.
+  TELEGRAM_GROUP_ID: "-5250164620"
+  TELEGRAM_PEER_MAX_TURNS: "6"
+
+resources:
+  requests: {cpu: 50m, memory: 128Mi}
+  limits: {cpu: "1", memory: 512Mi}
+
+# The skill library. `file` is under files/skills/. `needs` names what the
+# skill's tools reach, from: sandbox, workspace-mcp, pipeline-mcp.
+skills:
+  pipeline: {file: pipeline.md, needs: [pipeline-mcp]}
+
+bots:
+  alice:
+    enabled: true
+    # Tapestry pipeline coordinator. Acts only through the pipeline skill;
+    # never reads or repeats book text.
+    name: Alice
+    soul: alice.md
+    profile: openrouter-alice
+    skills: [pipeline]
+    adapters: telegram
+    selfBank: alice
+    # Envs from this Secret: TELEGRAM_BOT_TOKEN, TELEGRAM_OWNER,
+    # OPENROUTER_API_KEY, HINDSIGHT_API_KEY, PIPELINE_MCP_TOKEN,
+    # CLOCKWORK_TOKEN, GWEN_FRONT_API_KEY. See alice.secret.example.yaml.txt.
+    secret: alice
+    env:
+      # Gwen's bot, @darthzen_gwenbot (getMe). Ids are not secrets.
+      TELEGRAM_PEERS: "9002309789"
+
+# pipeline-mcp (darthzen/tapestry): Alice's tool server. Rendered when an
+# enabled bot has a skill that needs it.
+pipelineMcp:
+  image: registry.ash4d.com/ash4d-lab/pipeline-mcp:0.5.0@sha256:41e019414e0cb8e82c853da0a2076e25f5fdc94b03d944f201b552c5fde4a376
+  # The bot whose model profile it switches by exec. pipeline-mcp's own code
+  # names the namespace (src/core.ts GWEN); keep the two in step.
+  gwen:
+    namespace: buzz
+    deployment: gwen
