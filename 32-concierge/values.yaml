@@ -17,12 +17,15 @@
 # TO CHANGE A SOUL OR SKILL: edit the file, commit, push. No pod roll; the
 # bot reads it on its next turn (gwen 0.9.5+). Fixed ConfigMap names, no
 # checksum annotations, on purpose.
+# The bot-to-bot cap (TELEGRAM_PEER_MAX_TURNS) is set in each profile file
+# (gwen 0.14.0+, Rick 2026-12-07): uncapped on local, 6 on paid APIs. A profile
+# value overrides commonEnv; commonEnv's 6 is the fallback.
 # TO CHANGE A PROFILE: the file names the DEFAULT, written only when the PVC
 # has no selector. Switching a running bot is `/profile <name>` in Telegram.
 
 image:
   repository: registry.ash4d.com/ash4d-lab/gwen
-  tag: "0.13.2"
+  tag: "0.14.0"
 
 # Every bot gets these. Per-bot `env` adds to or overrides them. Each limit is
 # explained in the history of 17-buzz/gwen/gwen.yaml (2026-11-23 .. 12-01);
@@ -127,10 +130,6 @@ bots:
       # Alice's bot, @darthzen_alicebot, and Claude's bot, @darthzen_claudebot
       # (getMe). Claude supervises Gwen's tapestry coding in the group.
       TELEGRAM_PEERS: "9206722802,9180081595"
-      # Rick 2026-12-06: no peer-turn cap for Gwen while she runs the local
-      # model. gwen has no off switch (0 fails startup), so effectively
-      # unlimited. Put back a real cap if her profile goes to a paid API.
-      TELEGRAM_PEER_MAX_TURNS: "1000000"
       # Public URL, not the in-cluster Service: the relay binds one community
       # per request Host (17-buzz/relay/values.yaml).
       BUZZ_RELAY_URL: wss://buzz.ash4d.com
@@ -157,10 +156,6 @@ bots:
       # Gwen's bot, @darthzen_gwenbot, and Claude's bot, @darthzen_claudebot
       # (getMe). Ids are not secrets.
       TELEGRAM_PEERS: "9002309789,9180081595"
-      # Rick 2026-12-07: no peer-turn cap for Alice while she runs the local
-      # model, as for Gwen. 0 fails startup, so effectively unlimited. Put back
-      # a real cap if her profile goes to a paid API.
-      TELEGRAM_PEER_MAX_TURNS: "1000000"
 
 # pipeline-mcp (darthzen/tapestry): Alice's tool server. Rendered when an
 # enabled bot has a skill that needs it.
