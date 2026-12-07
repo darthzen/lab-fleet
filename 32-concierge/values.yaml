@@ -157,6 +157,10 @@ bots:
       # Gwen's bot, @darthzen_gwenbot, and Claude's bot, @darthzen_claudebot
       # (getMe). Ids are not secrets.
       TELEGRAM_PEERS: "9002309789,9180081595"
+      # Rick 2026-12-07: no peer-turn cap for Alice while she runs the local
+      # model, as for Gwen. 0 fails startup, so effectively unlimited. Put back
+      # a real cap if her profile goes to a paid API.
+      TELEGRAM_PEER_MAX_TURNS: "1000000"
 
 # pipeline-mcp (darthzen/tapestry): Alice's tool server. Rendered when an
 # enabled bot has a skill that needs it.
