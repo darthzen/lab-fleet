@@ -161,9 +161,9 @@ bots:
 # pipeline-mcp (darthzen/tapestry): Alice's tool server. Rendered when an
 # enabled bot has a skill that needs it.
 pipelineMcp:
-  # 0.6.0+ reads GWEN_NAMESPACE (0.5.0 hardcoded buzz). Built from tapestry
-  # c534bfe by git archive into kaniko (the repo is private).
-  image: registry.ash4d.com/ash4d-lab/pipeline-mcp:0.6.0@sha256:309b79924d1631e40f946b91080f3105afb8a024aadc5f5eb54e0906039ea258
+  # 0.7.0 adds ou_render (OpenUncensored hosted images, WP-08). Built from
+  # tapestry e79e097 by git archive into kaniko (the repo is private).
+  image: registry.ash4d.com/ash4d-lab/pipeline-mcp:0.7.0@sha256:08cf7280a1af6060f9d8fea7a1403ff02436170e253fe7690ce70368161c88e2
   # The bot whose model profile it switches by exec: RBAC scope here, and
   # GWEN_NAMESPACE / GWEN_DEPLOYMENT in the container.
   gwen:
