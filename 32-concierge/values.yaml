@@ -154,8 +154,9 @@ bots:
     # CLOCKWORK_TOKEN, GWEN_FRONT_API_KEY. See alice.secret.example.yaml.txt.
     secret: alice
     env:
-      # Gwen's bot, @darthzen_gwenbot (getMe). Ids are not secrets.
-      TELEGRAM_PEERS: "9002309789"
+      # Gwen's bot, @darthzen_gwenbot, and Claude's bot, @darthzen_claudebot
+      # (getMe). Ids are not secrets.
+      TELEGRAM_PEERS: "9002309789,9180081595"
 
 # pipeline-mcp (darthzen/tapestry): Alice's tool server. Rendered when an
 # enabled bot has a skill that needs it.
