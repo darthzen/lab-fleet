@@ -127,9 +127,10 @@ bots:
       # Alice's bot, @darthzen_alicebot, and Claude's bot, @darthzen_claudebot
       # (getMe). Claude supervises Gwen's tapestry coding in the group.
       TELEGRAM_PEERS: "9206722802,9180081595"
-      # Rick 2026-12-06: Claude may go past six peer turns while making
-      # progress. Still resets whenever Rick posts.
-      TELEGRAM_PEER_MAX_TURNS: "40"
+      # Rick 2026-12-06: no peer-turn cap for Gwen while she runs the local
+      # model. gwen has no off switch (0 fails startup), so effectively
+      # unlimited. Put back a real cap if her profile goes to a paid API.
+      TELEGRAM_PEER_MAX_TURNS: "1000000"
       # Public URL, not the in-cluster Service: the relay binds one community
       # per request Host (17-buzz/relay/values.yaml).
       BUZZ_RELAY_URL: wss://buzz.ash4d.com
