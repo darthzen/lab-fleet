@@ -70,6 +70,15 @@ Your MCP client times out at 120 s, so long work is submit, then poll.
   {ticket}`, `render_run_finish {ticket, run, status, model_used, metadata,
   ...}` — record each render in Clockwork (project ILLUS) as the `runner`
   agent. Titles stay content-free; prompt details go in `metadata`.
+- `ou_render {prompt, model?, n?, size?, negative?, run?}` — renders on
+  OpenUncensored's hosted API instead of ComfyUI. It needs no GPU and no
+  scaling, and it answers in one call, usually 5 to 35 s. `model` defaults to
+  `hidream-o1-dev` ($0.02 per image). `z-image-turbo` ($0.01) is the fallback
+  when HiDream fails or is down. Other models are refused. `n` is 1 to 4, and
+  the size defaults to `1024x1536`. There is no seed, so a re-roll is a new
+  call. `negative` is ignored by both default models, so put everything in
+  `prompt`. Prompts come from the caller: send the prompt you were given,
+  unchanged.
 
 ## Render flow
 
@@ -101,6 +110,22 @@ Follow these steps in order.
 6. **`send_images`** to Rick with the files from `comfyui_result`.
 7. **Scale down.** `scale comfyui 0`. Scale llama-server back to 1 only if
    Rick wants it.
+
+## OpenUncensored render flow
+1. `render_ticket_create`, as for ComfyUI.
+2. `render_run_start {ticket, backend: openuncensored}`; keep the `run`.
+3. `ou_render {prompt, n, run}` straight away. Clockwork abandons the run
+   after 120 s without a heartbeat, and `ou_render` sends one.
+4. `render_run_finish {ticket, run, backend: openuncensored, status: success,
+   model_used: <model_used from ou_render>, cost_usd: <cost_usd from
+   ou_render>, metadata: {trial, model, size, n, request_id}}`.
+   - If `ou_render` errored, use `status: error` with its error text.
+   - When that text gives a `cost_usd`, pass it too: images that came back
+     were still paid for.
+5. `send_images {files: <images from ou_render>, caption?}`, passing the
+   `images` array as it came.
+
+Do not scale ComfyUI or llama-server for an OpenUncensored render.
 
 ## Face reference
 
