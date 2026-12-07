@@ -216,4 +216,35 @@ spec:
   - name: http
     port: 8080
     targetPort: http
+---
+# The WP-06 review page (pipeline-mcp 0.9.0+), LAN only (Rick, 2026-12-07).
+# DNS: tapestry.ash4d.com -> 192.168.7.150 (shared Traefik VIP), DNS-only
+# (not proxied) in Cloudflare, like searxng.ash4d.com. Never on the tunnel.
+# Only /review is routed: /mcp stays cluster-internal. Before 0.9.0 the
+# path answers pipeline-mcp's 404.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pipeline-mcp-review
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: pipeline-mcp
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-dns
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [tapestry.ash4d.com]
+      secretName: tapestry-ash4d-tls
+  rules:
+    - host: tapestry.ash4d.com
+      http:
+        paths:
+          - path: /review
+            pathType: Prefix
+            backend:
+              service:
+                name: pipeline-mcp
+                port:
+                  number: 8080
 {{- end }}
