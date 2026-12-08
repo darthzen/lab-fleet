@@ -158,6 +158,8 @@ spec:
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
+        # The screen volume's root is owned by root; the process is 10001.
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -172,6 +174,8 @@ spec:
           value: {{ .Values.pipelineMcp.gwen.namespace | quote }}
         - name: GWEN_DEPLOYMENT
           value: {{ .Values.pipelineMcp.gwen.deployment | quote }}
+        - name: ADULT_SCREEN_MODEL
+          value: {{ .Values.pipelineMcp.adultScreenModel | quote }}
         envFrom:
         - secretRef:
             name: pipeline-mcp
@@ -198,9 +202,34 @@ spec:
         volumeMounts:
         - name: tmp
           mountPath: /tmp
+        - name: screen
+          mountPath: /data/screen
       volumes:
       - name: tmp
         emptyDir: {}
+      - name: screen
+        persistentVolumeClaim:
+          claimName: pipeline-mcp-screen
+---
+# The adult screen's store (pipeline-mcp 0.8.0+, ADULT_SCREEN_DIR default
+# /data/screen): verdicts.jsonl now, Rick's approvals.jsonl from WP-06. Kept
+# if the release is ever uninstalled; the PV is freezer (Retain) as well.
+# RWO is enough: one replica, Recreate.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pipeline-mcp-screen
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: pipeline-mcp
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: freezer
+  resources:
+    requests:
+      storage: {{ .Values.pipelineMcp.screenStorage }}
 ---
 apiVersion: v1
 kind: Service
