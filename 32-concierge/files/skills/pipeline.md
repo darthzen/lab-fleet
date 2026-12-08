@@ -60,17 +60,19 @@ Your MCP client times out at 120 s, so long work is submit, then poll.
   a character with a trained LoRA, add `lora` (see "Character LoRA" below).
   For a book character on Chroma1-HD, add `model_type: chroma` (see
   "Chroma1-HD" below).
-- `comfyui_result {prompt_id, run}` — the render's status, image files and
+- `comfyui_result {prompt_id, run, subject?}` — the render's status, image files and
   `ckpt_name`, `seed` and `loras` (the model file, seed and LoRAs that
   actually ran). Passing `run` also sends
-  the Clockwork heartbeat for that run.
+  the Clockwork heartbeat for that run. On success it also returns `screen`
+  (one adult-screen verdict per image), `screen_cost_usd` and `failed`.
+  `subject {character, variant}` applies the nude gate (see "Adult screen").
 - `send_images {files, caption?}` — sends 1 to 10 images straight to Rick on
   Telegram.
 - `render_ticket_create {title, metadata, labels?}`, `render_run_start
   {ticket}`, `render_run_finish {ticket, run, status, model_used, metadata,
   ...}` — record each render in Clockwork (project ILLUS) as the `runner`
   agent. Titles stay content-free; prompt details go in `metadata`.
-- `ou_render {prompt, model?, n?, size?, negative?, run?}` — renders on
+- `ou_render {prompt, model?, n?, size?, negative?, run?, subject?}` — renders on
   OpenUncensored's hosted API instead of ComfyUI. It needs no GPU and no
   scaling, and it answers in one call, usually 5 to 35 s. `model` defaults to
   `hidream-o1-dev` ($0.02 per image). `z-image-turbo` ($0.01) is the fallback
@@ -78,7 +80,9 @@ Your MCP client times out at 120 s, so long work is submit, then poll.
   the size defaults to `1024x1536`. There is no seed, so a re-roll is a new
   call. `negative` is ignored by both default models, so put everything in
   `prompt`. Prompts come from the caller: send the prompt you were given,
-  unchanged.
+  unchanged. The result also carries `screen`, `screen_cost_usd` and
+  `failed`; `subject {character, variant}` applies the nude gate (see
+  "Adult screen").
 
 ## Render flow
 
@@ -107,7 +111,8 @@ Follow these steps in order.
    5. `render_run_finish` with `model_used` = the `ckpt_name` that
       `comfyui_result` reported (status `success`, or `error` with the error
       text).
-6. **`send_images`** to Rick with the files from `comfyui_result`.
+6. **`send_images`** to Rick with only the sendable images (see Adult screen). One
+   refused file refuses the whole call.
 7. **Scale down.** `scale comfyui 0`. Scale llama-server back to 1 only if
    Rick wants it.
 
@@ -126,6 +131,37 @@ Follow these steps in order.
    `images` array as it came.
 
 Do not scale ComfyUI or llama-server for an OpenUncensored render.
+
+## Adult screen (both backends)
+
+- Every image `ou_render` and `comfyui_result` return has been screened for apparent age. For `ou_render`, `images`
+  lists only sendable ones. For `comfyui_result`, an image is sendable when `screen[i].passed` is true and
+  `screen[i]` has no `blocked_by`. `send_images` refuses anything else, so never retry a refused send.
+- A screen pass is not an approval. It only means the image may go to Rick.
+- Pass `subject {character, variant}` whenever the render is of a named character. `variant` is the prompt variant
+  named in the ticket metadata or Rick's message; if none is named, ask Rick, and don't invent one. Without
+  `subject` a nude image is always blocked. With it, a nude image is still blocked until Rick has approved 3
+  clothed images of that character, model and variant. Do not re-roll a blocked nude (`blocked_by: nude_gate`);
+  tell Rick the reason the tool gave.
+- Never pass on a nude, revealing or form-fitting request for a character who is a minor in canon. Approvals do not
+  change that. Tell Rick instead.
+- **Re-rolls.** When `failed` is above 0, re-roll inside the same run, before `render_run_finish`, at most 2 more
+  calls for the same request:
+  - OpenUncensored: `ou_render` with the same `run` and `n` = `failed`.
+  - ComfyUI: `comfyui_render` of the same workflow with a new seed and `batch` = `failed`, then poll
+    `comfyui_result` with the same `run`.
+  - Never change the prompt to get past the screen.
+- When `ou_render` returns a tool error whose text parses as JSON with `error` starting `adult screen passed 0 of`,
+  re-roll for the number of `screen` entries with `passed: false`.
+- After 2 re-rolls that still fail, stop. Tell Rick how many images passed, and quote the failing entries'
+  `verdict` and their people's `reason`. (The WP-05 runner's one extra render in ordinary wardrobe is its own rule.
+  You send prompts unchanged, so you stop.)
+- Call `render_run_finish` once, at the end: `status: success` if any image was sendable, else `error`.
+  - `cost_usd`: the sum of every call's `cost_usd` (from the `ou_render` result or its error JSON). For ComfyUI, the
+    sum of `screen_cost_usd`, since screens are paid for. If any part is `null`, leave `cost_usd` out and say so in
+    `summary`.
+  - `metadata.screen`: every call's `screen` entries, concatenated in call order (ComfyUI: from the `success`
+    poll).
 
 ## Face reference
 
