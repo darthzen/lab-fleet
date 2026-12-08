@@ -160,9 +160,16 @@ bots:
 # pipeline-mcp (darthzen/tapestry): Alice's tool server. Rendered when an
 # enabled bot has a skill that needs it.
 pipelineMcp:
-  # 0.7.0 adds ou_render (OpenUncensored hosted images, WP-08). Built from
-  # tapestry e79e097 by git archive into kaniko (the repo is private).
-  image: registry.ash4d.com/ash4d-lab/pipeline-mcp:0.7.0@sha256:08cf7280a1af6060f9d8fea7a1403ff02436170e253fe7690ce70368161c88e2
+  # 0.8.0 adds the adult screen (WP-09): every image is screened before
+  # send_images will send it, verdicts kept in /data/screen. Built from
+  # tapestry 48469fc by git archive into kaniko (the repo is private).
+  image: registry.ash4d.com/ash4d-lab/pipeline-mcp:0.8.0@sha256:b2663c0d3061d887ea77c79424508f79c19ca049ff6a59baf199b23162542bcb
+  # The adult screen's vision model (ADULT_SCREEN_MODEL). This is the code's
+  # default, set here so the model in use is visible in git.
+  adultScreenModel: deepseek-v4.1-flash-1017-heretic
+  # PVC pipeline-mcp-screen at /data/screen: verdicts.jsonl, and Rick's
+  # approvals from WP-06. freezer (Retain) and helm keep.
+  screenStorage: 1Gi
   # The bot whose model profile it switches by exec: RBAC scope here, and
   # GWEN_NAMESPACE / GWEN_DEPLOYMENT in the container.
   gwen:
