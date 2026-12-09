@@ -187,6 +187,25 @@ pipelineMcp:
     namespace: concierge
     deployment: gwen
 
+# tapestry-runner (darthzen/tapestry tools/runner, WP-05): a CronJob that
+# works open ILLUS render tickets through pipeline-mcp. Rendered when
+# pipeline-mcp is and enabled is true. Rick chose this shape (a CronJob, live
+# on merge) on 2026-12-09. Read templates/tapestry-runner.yaml.
+tapestryRunner:
+  enabled: true
+  # Pause without deleting: true, push.
+  suspend: false
+  # Built from tapestry feb8b76 (PR #58) by git archive into kaniko.
+  image: registry.ash4d.com/ash4d-lab/tapestry-runner:0.1.0@sha256:edc59fe084fd837ec007fc8f6fe8c09c2540e6efb919482591e8ae199fb7f22b
+  # America/Chicago. Forbid keeps passes from overlapping.
+  schedule: "*/30 * * * *"
+  # Tickets per pass (--max-tickets): caps spend per run.
+  maxTickets: 2
+  # Images per base character batch (RUNNER_SET_SIZE, 1..4).
+  setSize: 4
+  # A pass still running after this is killed; Clockwork times out its run.
+  activeDeadlineSeconds: 3600
+
 # Google Workspace MCP (Gmail, Calendar, Drive, Docs, Sheets, Slides).
 # Rendered when an enabled bot has a skill that needs it. Read
 # templates/workspace-mcp.yaml.
