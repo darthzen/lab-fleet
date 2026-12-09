@@ -163,12 +163,12 @@ bots:
 # pipeline-mcp (darthzen/tapestry): Alice's tool server. Rendered when an
 # enabled bot has a skill that needs it.
 pipelineMcp:
-  # 0.9.0 adds the WP-06 review page at /review (tapestry.ash4d.com, LAN
-  # only): Rick approves or rejects rendered sets under /dropbox/Tapestry and
-  # the page records the Clockwork verdict. 0.8.0 added the adult screen
-  # (WP-09). Built from tapestry 26ce6c7 by git archive into kaniko (the repo
-  # is private).
-  image: registry.ash4d.com/ash4d-lab/pipeline-mcp:0.9.0@sha256:d4dc61fc0153ffe52200651a079f83c24a8586e5cbee107cde8d71a8063942f4
+  # 0.10.0 (WP-05) adds review_set_write and review_style_get for the runner,
+  # and POST /review/age on the review page. 0.9.0 added the WP-06 review page
+  # at /review (tapestry.ash4d.com, LAN only); 0.8.0 the adult screen (WP-09).
+  # Built from tapestry 20ff25e (PR #57 merge) by git archive into kaniko (the
+  # repo is private).
+  image: registry.ash4d.com/ash4d-lab/pipeline-mcp:0.10.0@sha256:e7f290a6829e7bf5a8df4c2973f9a76e4df0a72efb83c95a79be8049a38f0c55
   # The adult screen's vision model (ADULT_SCREEN_MODEL). This is the code's
   # default, set here so the model in use is visible in git.
   adultScreenModel: deepseek-v4.1-flash-1017-heretic
