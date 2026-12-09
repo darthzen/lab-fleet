@@ -13,7 +13,8 @@ metadata:
   name: hermes-agent
   namespace: hermes
 spec:
-  replicas: 1
+  # Off until Rick says otherwise (2026-12-09, freeing sdf1 for another test).
+  replicas: 0
   selector:
     matchLabels:
       app: hermes-agent
