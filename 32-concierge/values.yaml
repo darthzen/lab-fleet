@@ -106,7 +106,10 @@ bots:
              daily-briefing, long-files, writing-a-spec, oracle]
     # Telegram added 2026-11-22: the Buzz iPhone app has no push for a
     # self-hosted relay. She runs on both; each keeps its own history.
-    adapters: buzz,telegram
+    # Buzz is off until Rick says otherwise (2026-12-09), and Gwen exits when
+    # buzz is not connected 30 s after start. Telegram only until buzz returns;
+    # restore with `adapters: buzz,telegram`.
+    adapters: telegram
     selfBank: gwen
     # Envs from this Secret: BUZZ_PRIVATE_KEY, OPENROUTER_API_KEY,
     # HINDSIGHT_API_KEY, TELEGRAM_BOT_TOKEN, GITHUB_TOKEN, GWEN_FRONT_API_KEY,
