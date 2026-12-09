@@ -195,8 +195,9 @@ tapestryRunner:
   enabled: true
   # Pause without deleting: true, push.
   suspend: false
-  # Built from tapestry feb8b76 (PR #58) by git archive into kaniko.
-  image: registry.ash4d.com/ash4d-lab/tapestry-runner:0.1.0@sha256:edc59fe084fd837ec007fc8f6fe8c09c2540e6efb919482591e8ae199fb7f22b
+  # Built from tapestry 19fb21c (PR #59) by git archive into kaniko. 0.1.0
+  # failed at exec (BCI Python has python3, no python); 0.1.1 fixes that.
+  image: registry.ash4d.com/ash4d-lab/tapestry-runner:0.1.1@sha256:aab1d47af1c83cd5b3a3d7800b1f69f805f58ce1791c3fdda1c8fe5e90a39b07
   # America/Chicago. Forbid keeps passes from overlapping.
   schedule: "*/30 * * * *"
   # Tickets per pass (--max-tickets): caps spend per run.
