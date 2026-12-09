@@ -1,0 +1,89 @@
+# tapestry-runner (darthzen/tapestry tools/runner, WP-05): one pass over open
+# ILLUS render tickets per run, then exit. It renders through pipeline-mcp in
+# this namespace and writes review sets only through review_set_write, so the
+# Tapestry tree is mounted read-only here (canon reads only).
+#
+# Env: PIPELINE_MCP_TOKEN, one key from Secret `pipeline-mcp`, not envFrom, so
+# none of that Secret's other tokens reach this pod. PIPELINE_MCP_URL and
+# TAPESTRY_ROOT use the runner's defaults.
+#
+# Pause: set tapestryRunner.suspend: true and push. A run already started
+# finishes its tickets.
+{{- $needs := include "concierge.allNeeds" . | fromJsonArray }}
+{{- if and (has "pipeline-mcp" $needs) .Values.tapestryRunner.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: tapestry-runner
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: tapestry-runner
+spec:
+  schedule: {{ .Values.tapestryRunner.schedule | quote }}
+  timeZone: America/Chicago
+  suspend: {{ .Values.tapestryRunner.suspend }}
+  # Never two passes at once, and a slot missed while sdf1 was off is dropped
+  # rather than queued.
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app: tapestry-runner
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: {{ .Values.tapestryRunner.activeDeadlineSeconds }}
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: tapestry-runner
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          imagePullSecrets:
+          - name: harbor-pull
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: runner
+            image: {{ .Values.tapestryRunner.image }}
+            imagePullPolicy: IfNotPresent
+            args: ["--max-tickets", {{ .Values.tapestryRunner.maxTickets | quote }}]
+            env:
+            - name: PIPELINE_MCP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: pipeline-mcp
+                  key: PIPELINE_MCP_TOKEN
+            - name: RUNNER_SET_SIZE
+              value: {{ .Values.tapestryRunner.setSize | quote }}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
+            resources:
+              requests: {cpu: 10m, memory: 64Mi}
+              limits: {cpu: 500m, memory: 256Mi}
+            volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: tapestry
+              mountPath: /dropbox/Tapestry
+              readOnly: true
+          volumes:
+          - name: tmp
+            emptyDir: {}
+          - name: tapestry
+            hostPath:
+              path: {{ .Values.pipelineMcp.reviewHostPath }}
+              type: Directory
+{{- end }}
