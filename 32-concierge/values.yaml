@@ -160,16 +160,24 @@ bots:
 # pipeline-mcp (darthzen/tapestry): Alice's tool server. Rendered when an
 # enabled bot has a skill that needs it.
 pipelineMcp:
-  # 0.8.0 adds the adult screen (WP-09): every image is screened before
-  # send_images will send it, verdicts kept in /data/screen. Built from
-  # tapestry 48469fc by git archive into kaniko (the repo is private).
-  image: registry.ash4d.com/ash4d-lab/pipeline-mcp:0.8.0@sha256:b2663c0d3061d887ea77c79424508f79c19ca049ff6a59baf199b23162542bcb
+  # 0.9.0 adds the WP-06 review page at /review (tapestry.ash4d.com, LAN
+  # only): Rick approves or rejects rendered sets under /dropbox/Tapestry and
+  # the page records the Clockwork verdict. 0.8.0 added the adult screen
+  # (WP-09). Built from tapestry 26ce6c7 by git archive into kaniko (the repo
+  # is private).
+  image: registry.ash4d.com/ash4d-lab/pipeline-mcp:0.9.0@sha256:d4dc61fc0153ffe52200651a079f83c24a8586e5cbee107cde8d71a8063942f4
   # The adult screen's vision model (ADULT_SCREEN_MODEL). This is the code's
   # default, set here so the model in use is visible in git.
   adultScreenModel: deepseek-v4.1-flash-1017-heretic
   # PVC pipeline-mcp-screen at /data/screen: verdicts.jsonl, and Rick's
   # approvals from WP-06. freezer (Retain) and helm keep.
   screenStorage: 1Gi
+  # The review tree (REVIEW_ROOT, default /dropbox/Tapestry): sdf1's Dropbox
+  # copy of Tapestry, hostPath-mounted read-write. The process is uid 10001,
+  # so sdf1 carries an ACL for it, set out of band on 2026-12-09:
+  #   setfacl -R -m u:10001:rwX,d:u:10001:rwX /data/dropbox/Tapestry
+  # Undo: setfacl -R -x u:10001,d:u:10001 /data/dropbox/Tapestry
+  reviewHostPath: /data/dropbox/Tapestry
   # The bot whose model profile it switches by exec: RBAC scope here, and
   # GWEN_NAMESPACE / GWEN_DEPLOYMENT in the container.
   gwen:

@@ -204,12 +204,20 @@ spec:
           mountPath: /tmp
         - name: screen
           mountPath: /data/screen
+        - name: review
+          mountPath: /dropbox/Tapestry
       volumes:
       - name: tmp
         emptyDir: {}
       - name: screen
         persistentVolumeClaim:
           claimName: pipeline-mcp-screen
+      # The WP-06 review tree (0.9.0+). The pod writes approval/rejection
+      # markers and style pins here; see reviewHostPath in values.yaml.
+      - name: review
+        hostPath:
+          path: {{ .Values.pipelineMcp.reviewHostPath }}
+          type: Directory
 ---
 # The adult screen's store (pipeline-mcp 0.8.0+, ADULT_SCREEN_DIR default
 # /data/screen): verdicts.jsonl now, Rick's approvals.jsonl from WP-06. Kept
