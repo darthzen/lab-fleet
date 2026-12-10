@@ -186,6 +186,9 @@ bots:
     soul: codebot.md
     profile: openrouter-autocode
     skills: [github, long-files]
+    # Rick 2026-12-10: CodeBot never merges; the bot managing it does. So the
+    # merge tool is removed from its github skill, not only forbidden in its soul.
+    dropTools: [merge_pull_request]
     adapters: telegram
     selfBank: codebot
     # Envs from this Secret: TELEGRAM_BOT_TOKEN, OPENROUTER_API_KEY,

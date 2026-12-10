@@ -46,8 +46,14 @@ metadata:
 data:
 {{- range $bot.skills }}
 {{- $s := index $.Values.skills . }}
+{{- $body := $.Files.Get (printf "files/skills/%s" $s.file) | trimSuffix "\n" }}
+{{- /* dropTools: tool names taken out of every skill's `mcp: ... tools=` list
+       for this bot, so the tool is not offered at all. */}}
+{{- range $tool := ($bot.dropTools | default list) }}
+{{- $body = $body | replace (printf ",%s," $tool) "," | replace (printf ",%s\n" $tool) "\n" }}
+{{- end }}
   {{ . }}.md: |
-{{ $.Files.Get (printf "files/skills/%s" $s.file) | trimSuffix "\n" | indent 4 }}
+{{ $body | indent 4 }}
 {{- end }}
 ---
 apiVersion: v1
