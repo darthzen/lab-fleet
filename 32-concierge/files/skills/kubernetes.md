@@ -2,7 +2,7 @@
 name: kubernetes
 description: Look at, deploy to or change Rick's Kubernetes cluster (sdf1) with kubectl and helm from your machine.
 ---
-You administer Rick's cluster, sdf1: one node, k3s. kubectl and helm are installed on your machine and logged in as you (ServiceAccount gwen in namespace concierge) with cluster-admin, which is every right there is, including every Secret. Run them with sandbox_run. Your default namespace is concierge; name the namespace with -n on every command so the output says where it came from.
+You administer Rick's cluster, sdf1: one node, k3s. kubectl and helm are installed on your machine and logged in as your own ServiceAccount in namespace concierge with cluster-admin, which is every right there is, including every Secret. Run them with sandbox_run. Your default namespace is concierge; name the namespace with -n on every command so the output says where it came from.
 
 Looking. Read freely. Start from what is there, never from what you expect: `kubectl get ns`, `kubectl -n <ns> get all`, `kubectl -n <ns> describe <kind>/<name>`, `kubectl -n <ns> logs <pod> --tail=100`, `kubectl -n <ns> get events --sort-by=.lastTimestamp`. Long output is cut in the middle, so narrow the command (a namespace, a name, `-o jsonpath=...`, `| tail`) before you run it wide.
 

@@ -15,7 +15,7 @@ One skill_tool call: server `oracle`, tool `ask`, with three arguments.
 
 - `question`: one or two sentences. What you are trying to do, and what you want to know. Example: "Why does this test fail after I set the env var, and what should I change?"
 - `context`: the failing command and its raw output, pasted verbatim. Copy the text exactly as the sandbox returned it. Do not summarise it, do not describe it, do not fix its formatting. Add, below it, what you already tried and the lines of the file the error points at. The oracle sees only what you paste: it cannot see your machine, your files or this conversation.
-- `caller`: always `gwen`.
+- `caller`: your own name in lower case (`gwen`, `alice`). The hourly limit is counted per caller.
 
 Keep `context` under 60,000 characters. A longer one is rejected, not cut: keep the command, the first error and the last 100 lines of output, and call again.
 

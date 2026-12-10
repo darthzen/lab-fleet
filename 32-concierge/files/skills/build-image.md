@@ -2,9 +2,9 @@
 name: build-image
 description: Build a container image in the cluster with kbuild (kaniko) from a directory on your machine and push it to Rick's registry (Harbor, registry.ash4d.com); run throwaway containers such as a test Postgres as pods.
 ---
-Your machine cannot run containers: podman is installed but `podman run` and `podman build` fail there. Do not try to fix that. Builds run in the cluster. `kbuild` sends a directory from your machine to a kaniko pod in namespace `ai`, which builds it and pushes to Rick's Harbor registry as your own robot account. That account can push and pull in the project ash4d-lab and nowhere else. Run everything with sandbox_run.
+Your machine cannot run containers: podman is installed but `podman run` and `podman build` fail there. Do not try to fix that. Builds run in the cluster. `kbuild` sends a directory from your machine to a kaniko pod in namespace `ai`, which builds it and pushes to Rick's Harbor registry as the lab's build robot account. That account can push and pull in the project ash4d-lab and nowhere else. Run everything with sandbox_run.
 
-Where it goes. registry.ash4d.com/ash4d-lab/<name>:<tag>. The project is shared with every image the lab runs, including your own service (ash4d-lab/gwen), and your account can overwrite any tag in it. So:
+Where it goes. registry.ash4d.com/ash4d-lab/<name>:<tag>. The project is shared with every image the lab runs, including the image you and the other bots run (ash4d-lab/gwen), and the build account can overwrite any tag in it. So:
 - Before you choose a name, check that it is free, or already yours: `podman search --list-tags registry.ash4d.com/ash4d-lab/<name>` (an error saying the repository is unknown means the name is free). Searching works; only running containers does not.
 - Never push over a tag that already exists. Choose a new tag. Use version numbers (0.1.0, 0.1.1), never `latest`.
 - Never push to ash4d-lab/gwen or to any name you did not create, unless Rick asks for exactly that.
