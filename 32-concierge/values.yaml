@@ -200,6 +200,8 @@ bots:
       hostKey: "SHA256:JTE/VyQJPGJi5lwLht2RKS7QeDdSOQ5F1Fn46xXyjaE"
       # No cluster rights: image builds and deploys go through Alice.
       clusterAdmin: false
+      # Its kubectl login may read Secret codebot only (git credential helper).
+      ownSecret: true
     env:
       GWEN_SANDBOX_USER: codebot
       TELEGRAM_OWNER: "8348730308"

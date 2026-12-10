@@ -103,6 +103,41 @@ subjects:
   name: {{ $name }}
   namespace: {{ $.Release.Namespace }}
 {{- end }}
+{{- if $bot.sandbox.ownSecret }}
+---
+# ownSecret: the machine's kubectl login may read the bot's own Secret and
+# nothing else. For a bot without cluster-admin whose git credential helper
+# (~/.local/bin/git-credential-<bot>) reads GITHUB_TOKEN from it. The bot's pod
+# holds the same values already, so this exposes nothing new to it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-own-secret
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: {{ $name }}-sandbox
+rules:
+- apiGroups: [""]
+  resources: ["secrets"]
+  resourceNames: [{{ $bot.secret | quote }}]
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-own-secret
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: {{ $name }}-sandbox
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-own-secret
+subjects:
+- kind: ServiceAccount
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}
