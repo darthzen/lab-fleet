@@ -48,7 +48,8 @@ commonEnv:
   # The Concierges Telegram group (gwen 0.12.0). Basic group: if Telegram ever
   # upgrades it to a supergroup the id changes and the log says so.
   TELEGRAM_GROUP_ID: "-5250164620"
-  TELEGRAM_PEER_MAX_TURNS: "6"
+  # Fallback when a profile sets none. Unlimited since 2026-12-10 (see files/profiles).
+  TELEGRAM_PEER_MAX_TURNS: "1000000"
 
 resources:
   requests: {cpu: 50m, memory: 128Mi}
