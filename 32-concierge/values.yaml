@@ -25,7 +25,7 @@
 
 image:
   repository: registry.ash4d.com/ash4d-lab/gwen
-  tag: "0.17.0"
+  tag: "0.17.1"
 
 # Every bot gets these. Per-bot `env` adds to or overrides them. Each limit is
 # explained in the history of 17-buzz/gwen/gwen.yaml (2026-11-23 .. 12-01);
