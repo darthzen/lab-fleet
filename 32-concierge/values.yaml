@@ -25,7 +25,7 @@
 
 image:
   repository: registry.ash4d.com/ash4d-lab/gwen
-  tag: "0.16.0"
+  tag: "0.17.0"
 
 # Every bot gets these. Per-bot `env` adds to or overrides them. Each limit is
 # explained in the history of 17-buzz/gwen/gwen.yaml (2026-11-23 .. 12-01);
@@ -115,7 +115,11 @@ bots:
     # Buzz is off until Rick says otherwise (2026-12-09), and Gwen exits when
     # buzz is not connected 30 s after start. Telegram only until buzz returns;
     # restore with `adapters: buzz,telegram`.
-    adapters: telegram
+    # voice (gwen 0.17.0): the talking avatar speaks to this same agent, in
+    # Rick's private Telegram conversation. Service gwen-voice:8090, bearer
+    # GWEN_VOICE_TOKEN in Secret gwen. Rick 2026-12-10: one Gwen, whatever the
+    # interface.
+    adapters: telegram,voice
     selfBank: gwen
     # Envs from this Secret: BUZZ_PRIVATE_KEY, OPENROUTER_API_KEY,
     # HINDSIGHT_API_KEY, TELEGRAM_BOT_TOKEN, GITHUB_TOKEN, GWEN_FRONT_API_KEY,

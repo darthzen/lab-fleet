@@ -77,6 +77,25 @@ spec:
   resources:
     requests:
       storage: 1Gi
+{{- if has "voice" (splitList "," $bot.adapters) }}
+---
+# The voice adapter's HTTP endpoint (POST /turn, bearer GWEN_VOICE_TOKEN).
+# ClusterIP only: the avatar reaches it through a port-forward or from a pod.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-voice
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: {{ $name }}
+spec:
+  selector:
+    app: {{ $name }}
+  ports:
+  - name: voice
+    port: 8090
+    targetPort: 8090
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
