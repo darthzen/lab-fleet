@@ -93,18 +93,23 @@ skills:
 bots:
   gwen:
     enabled: true
-    # Rick's concierge. Buzz and Telegram; her own machine; Google Workspace;
-    # GitHub as darthzen. Moved from 17-buzz/gwen (namespace buzz) 2026-12-06.
+    # Rick's personal assistant. Telegram (and Buzz when it returns); her own
+    # machine for files and documents; Google Workspace. Moved from
+    # 17-buzz/gwen (namespace buzz) 2026-12-06. Rick 2026-12-10: technical and
+    # admin work is Alice's and ticketed coding is CodeBot's, so the
+    # build-image, github, kubernetes, model-hosting and writing-a-spec skills
+    # left her, with cluster-admin.
     name: Gwen
     soul: gwen.md
-    profile: openrouter
-    skills: [build-image, github, kubernetes, model-hosting, documents,
+    # Default only (see the header). She was switched on the running pod.
+    profile: openuncensored-deepseek
+    skills: [documents,
              google-workspace, gmail-read, gmail-send, gmail-labels,
              google-calendar, google-calendar-extras, google-drive-read,
              google-drive-write, google-docs-read, google-docs-write,
              google-docs-format, google-docs-batch, google-sheets,
              google-sheets-format, google-slides, calendar, email-triage,
-             daily-briefing, long-files, writing-a-spec, oracle]
+             daily-briefing, long-files, oracle]
     # Telegram added 2026-11-22: the Buzz iPhone app has no push for a
     # self-hosted relay. She runs on both; each keeps its own history.
     # Buzz is off until Rick says otherwise (2026-12-09), and Gwen exits when
@@ -126,14 +131,15 @@ bots:
       # Pinned ed25519 host key. A REBUILT machine has a new one; replace with
       # `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` run there.
       hostKey: "SHA256:75ArslEV+OzYEM5kd+w8mUXfZIDX2K8jAAXW56fVgZw"
-      # Rick 2026-11-23: cluster-admin, through kubectl on her machine.
-      clusterAdmin: true
+      # Rick 2026-11-23 gave her cluster-admin; taken away 2026-12-10 when
+      # admin work moved to Alice. Her kubectl login remains, with no rights.
+      clusterAdmin: false
     env:
       # Rick's numeric Telegram id (@darthzen42), private chat only.
       TELEGRAM_OWNER: "8348730308"
-      # Alice's bot, @darthzen_alicebot, and Claude's bot, @darthzen_claudebot
-      # (getMe). Claude supervises Gwen's tapestry coding in the group.
-      TELEGRAM_PEERS: "9206722802,9180081595"
+      # Alice's bot @darthzen_alicebot, Claude's bot @darthzen_claudebot and
+      # CodeBot @darthzen_codebot (getMe).
+      TELEGRAM_PEERS: "9206722802,9180081595,9106896935"
       # Public URL, not the in-cluster Service: the relay binds one community
       # per request Host (17-buzz/relay/values.yaml).
       BUZZ_RELAY_URL: wss://buzz.ash4d.com
@@ -144,22 +150,60 @@ bots:
       GWEN_RESEARCH_MODEL: google/gemini-4-hydrogen
   alice:
     enabled: true
-    # Tapestry pipeline coordinator. Acts only through the pipeline skill;
-    # never reads or repeats book text.
+    # Rick's technical expert and systems administrator (2026-12-10), and the
+    # Tapestry pipeline coordinator. Never reads or repeats book text.
     name: Alice
     soul: alice.md
     profile: openrouter-alice
-    skills: [pipeline]
+    skills: [pipeline, kubernetes, model-hosting, build-image, github,
+             long-files, writing-a-spec, oracle]
     adapters: telegram
     selfBank: alice
     # Envs from this Secret: TELEGRAM_BOT_TOKEN, TELEGRAM_OWNER,
     # OPENROUTER_API_KEY, HINDSIGHT_API_KEY, PIPELINE_MCP_TOKEN,
-    # CLOCKWORK_TOKEN, GWEN_FRONT_API_KEY. See alice.secret.example.yaml.txt.
+    # CLOCKWORK_TOKEN, GWEN_FRONT_API_KEY, GITHUB_TOKEN. See
+    # alice.secret.example.yaml.txt.
     secret: alice
+    # Her machine: nspawn container `alice` on sdf1, built 2026-12-10 from a
+    # scrubbed copy of Gwen's. No Dropbox or Resilio binds: she must not see
+    # the manuscript. Login user alice.
+    sandbox:
+      address: 192.168.7.149
+      port: 2224
+      hostKey: "SHA256:DW72VftuL02iB+NNT2HcOzThQyLrMk6URN4HWkDjJWk"
+      # Rick 2026-12-10: Alice is the sysadmin, so cluster-admin is hers.
+      clusterAdmin: true
     env:
-      # Gwen's bot, @darthzen_gwenbot, and Claude's bot, @darthzen_claudebot
-      # (getMe). Ids are not secrets.
-      TELEGRAM_PEERS: "9002309789,9180081595"
+      GWEN_SANDBOX_USER: alice
+      # Gwen's bot @darthzen_gwenbot, Claude's bot @darthzen_claudebot and
+      # CodeBot @darthzen_codebot (getMe). Ids are not secrets.
+      TELEGRAM_PEERS: "9002309789,9180081595,9106896935"
+  codebot:
+    enabled: true
+    # The one shared coder (Rick 2026-12-10). Works only from Clockwork
+    # tickets; no persona. @darthzen_codebot, id 9106896935.
+    name: CodeBot
+    soul: codebot.md
+    profile: openrouter-autocode
+    skills: [github, long-files]
+    adapters: telegram
+    selfBank: codebot
+    # Envs from this Secret: TELEGRAM_BOT_TOKEN, OPENROUTER_API_KEY,
+    # HINDSIGHT_API_KEY, GWEN_FRONT_API_KEY, GITHUB_TOKEN, CLOCKWORK_TOKEN.
+    # See codebot.secret.example.yaml.txt.
+    secret: codebot
+    # Its machine: nspawn container `codebot` on sdf1, built 2026-12-10 from a
+    # scrubbed copy of Gwen's. No Dropbox or Resilio binds. Login user codebot.
+    sandbox:
+      address: 192.168.7.149
+      port: 2225
+      hostKey: "SHA256:JTE/VyQJPGJi5lwLht2RKS7QeDdSOQ5F1Fn46xXyjaE"
+      # No cluster rights: image builds and deploys go through Alice.
+      clusterAdmin: false
+    env:
+      GWEN_SANDBOX_USER: codebot
+      TELEGRAM_OWNER: "8348730308"
+      TELEGRAM_PEERS: "9002309789,9206722802,9180081595"
 
 # pipeline-mcp (darthzen/tapestry): Alice's tool server. Rendered when an
 # enabled bot has a skill that needs it.
