@@ -1,4 +1,37 @@
-# 26 — llama.cpp server: Qwen3.8-27B-Uncensored (Q8_0 + MTP) on both V100s
+# 26 — llama.cpp server: Qwen4-35B-A3B-Uncensored (Q8_0 + MTP) on both V100s
+
+> **2026-12-11: model changed to `OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF`
+> Q8_0, image to b12973.** See "Qwen4 (2026-12-11)" directly below. Every
+> section after it describes the Qwen3.8-27B setup that ran 2026-09-22 to
+> 2026-12-11 and is kept as the record; its numbers do not apply to Qwen4.
+
+## Qwen4 (2026-12-11)
+
+- **Files** in `/var/lib/models/qwen4-35b-a3b-uncensored/openuncensored-Q8_0/`:
+  `Qwen4-35B-A3B-Uncensored-Q8_0.gguf` (59,402,710,592 bytes),
+  `mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf` (2,018,664,608),
+  `mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf` (902,822,528), and the
+  `download.sh` that fetches and sha256-checks them.
+- **Alias** `qwen4-35b-a3b-uncensored`. Clients still naming
+  `qwen3.8-27b-uncensored` keep working (single-model mode ignores the name).
+- **Image** `server-cuda12-b12973`, pinned by digest.
+- **Changed args:** `--model`, `--alias`, `--mmproj` (new), `--split-mode
+  layer` (was tensor), `--lazy-mode auto` (new, keeps the 20B n-gram table on
+  disk), `--spec-draft-model` (new, MTP head is a sidecar), `--reasoning-effort
+  high` (was `reasoning_effort: medium`, which Qwen4 does not have).
+- **Unchanged:** 262144 ctx, f16 KV, 5 slots, unified KV, 16 GiB prompt cache,
+  MTP depth 2, sampling profile, memory limits, GPU pin.
+- **Not measured on this box:** VRAM per card, KV bytes per token, decode and
+  prefill speed, MTP acceptance, tensor split mode, whether
+  `--spec-draft-model` is the right way to hand over a local MTP sidecar.
+  Record them here after the first load.
+- **Why, and what is known:** published refusals for this file are 2/100
+  thinking off and 3/100 thinking on (stock 97 / 99). The 2026-12-04 Gwen
+  harness (cloud, same weights, thinking on): 94 % correct first tool and 72 %
+  mechanical task completion against 100 % and 92 % for the 27B, at about 3x
+  the speed.
+- **Go back:** revert this commit. The 27B file is still in
+  `qwen3.8-27b-uncensored/mradermacher-Q8_0/`.
 
     kubectl apply -f llama-server.yaml
 
@@ -27,7 +60,8 @@ Fleet-managed.
 | Date | Model | Why |
 |---|---|---|
 | 2026-09-20 | Qwen3.8-Flash-Next (unsloth UD-Q4_K_XL → UD-IQ4_XS → mradermacher uncensored IQ4_XS) | Try the 125B MoE preview. See "Flash-Next" below — everything needed to run it again is there. |
-| 2026-09-22 | **Qwen3.8-27B-Uncensored Q8_0** (mradermacher) | Rick: back to the 27B, uncensored. Served here rather than by 04-ollama because llama-server can do things Ollama cannot (next section). |
+| 2026-09-22 | Qwen3.8-27B-Uncensored Q8_0 (mradermacher) | Rick: back to the 27B, uncensored. Served here rather than by 04-ollama because llama-server can do things Ollama cannot (next section). |
+| 2026-12-11 | **Qwen4-35B-A3B-Uncensored Q8_0** (OpenUncensored) | Rick: replace the 27B with an uncensored Qwen4 35B. |
 
 ## Why llama-server for the 27B and not Ollama
 

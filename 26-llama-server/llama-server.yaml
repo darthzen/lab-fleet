@@ -7,8 +7,8 @@ metadata:
   namespace: ai
 spec:
   # Gwen runs on OpenRouter by default (0.10.0 model profiles) and uses the
-  # local uncensored Qwen 27B served here when her `local` profile is active.
-  # It holds about 30 GiB of RAM and both V100s. The model files stay on disk.
+  # local uncensored Qwen4 35B-A3B served here when her `local` profile is
+  # active. It holds both V100s. The model files stay on disk.
   # Alice owns this number at run time (WP-02, through pipeline-mcp). The value
   # in git is the count on first install only; diff.comparePatches in
   # fleet.yaml tells Fleet to ignore /spec/replicas.
@@ -38,7 +38,9 @@ spec:
         - |
           set -u
           want="
-          qwen3.8-27b-uncensored/mradermacher-Q8_0/Qwen3.8-27B-Uncensored.Q8_0.gguf 29047085216
+          qwen4-35b-a3b-uncensored/openuncensored-Q8_0/Qwen4-35B-A3B-Uncensored-Q8_0.gguf 59402710592
+          qwen4-35b-a3b-uncensored/openuncensored-Q8_0/mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf 2018664608
+          qwen4-35b-a3b-uncensored/openuncensored-Q8_0/mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf 902822528
           "
           check() {
             echo "$want" | while read -r f size; do
@@ -57,59 +59,62 @@ spec:
           readOnly: true
       containers:
       - args:
-        # mradermacher/Qwen3.8-27B-Uncensored-GGUF Q8_0 (29.0 GB, one file):
-        # the orcarouter abliteration of Qwen3.8-27B (arch qwen35: 64 blocks,
-        # hybrid DeltaNet/full attention at a 1:4 interval, 4 KV heads, native
-        # 262144 context) plus the MTP head as block 64 (blk.64.nextn.*, read
-        # from the GGUF header 2026-09-22 — same tensor set as unsloth's
-        # Q8_0). Chosen over orcarouter's own GGUF repo, which is gated.
-        # Replaced Qwen3.8-Flash-Next on 2026-09-22 (Rick: "switch back to
-        # the 27B, uncensored"); the Flash-Next quants and their placements
-        # stay on disk and in README.md, so going back is an args change.
+        # OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF Q8_0 (59.4 GB, one file)
+        # since 2026-12-11 (Rick: "find an uncensored qwen4:35b ... instead of
+        # the current qwen3.8:27b", then "go ahead and do the change"). Qwen4
+        # 35B-A3B: 35B MoE, ~3B active per token (256 routed experts, top-8,
+        # plus one shared), 40 layers (30 Gated DeltaNet + 10 sparse
+        # attention), a 20B n-gram embedding table read at layer 2, native 1M
+        # context. Refusal-direction edit by OpenUncensored — the same weights
+        # as the `openuncensored` provider used in the 2026-12-04/06 A/B.
+        # Published for this file: 2/100 refusals thinking off, 3/100 thinking
+        # on (stock 97 / 99), MMLU unchanged. Replaced
+        # mradermacher/Qwen3.8-27B-Uncensored Q8_0 (2026-09-22 to 2026-12-11);
+        # that file stays on disk, so going back is a revert of this commit.
         - --model
-        - /models/qwen3.8-27b-uncensored/mradermacher-Q8_0/Qwen3.8-27B-Uncensored.Q8_0.gguf
+        - /models/qwen4-35b-a3b-uncensored/openuncensored-Q8_0/Qwen4-35B-A3B-Uncensored-Q8_0.gguf
+        # New alias. In single-model mode llama-server answers whatever
+        # `model` a request names, so clients still sending
+        # qwen3.8-27b-uncensored (Gwen's GWEN_FRONT_MODEL, Hermes, tapestry)
+        # keep working; rename them when convenient.
         - --alias
-        - qwen3.8-27b-uncensored
+        - qwen4-35b-a3b-uncensored
+        # Vision projector (BF16, 903 MB). Not changed by the uncensoring edit.
+        - --mmproj
+        - /models/qwen4-35b-a3b-uncensored/openuncensored-Q8_0/mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf
         - --host
         - 0.0.0.0
         - --port
         - '8080'
-        # Dense 27B at Q8_0 is fully GPU-resident: no CPU-side experts, no
-        # override-tensor. --fit stays off because the split below is set by
-        # hand (see README.md for the budget).
+        # --fit stays off because the split below is set by hand.
         - --fit
         - 'off'
         - --n-gpu-layers
         - all
-        # llama.cpp splits layers across GPUs by COUNT. 65 blocks (64 + the
-        # MTP block). Card 0 also carries ~5 GiB of compute/MTP buffers and
-        # the KV cache divides by layer, so card 0 gets the lighter share:
-        # 30:35 puts ~13.4 GB of weights + ~7.4 GiB KV + buffers on card 0 and
-        # ~15.6 GB (incl. the 1.3 GB output head) + ~8.6 GiB KV on card 1.
-        # Derived, not measured — check nvidia-smi after the first load and
-        # rebalance if either card sits >29 GiB. Ollama's layer split measured
-        # 19.9 / 21.1 GiB at 131k (2026-09-03).
+        # NOT MEASURED ON THIS BOX YET. Derived budget: AtomicChat's Q8_0 of
+        # the same model reports 36.8 GB GPU-resident from a 60.0 GB file (the
+        # n-gram table stays on disk, see --lazy-mode); KV is unknown for this
+        # arch (10 attention layers of 40, against 16 of 64 on the 27B at
+        # 64 KiB/token) — assume up to ~10-16 GiB at 262144 f16. Expect roughly
+        # 50-58 of 64 GiB. Check nvidia-smi after the first load and rebalance
+        # --tensor-split if either card sits above 29 GiB.
         #
-        # --split-mode tensor since 2026-10-28 (experimental in b11058, PR
-        # #19378): both cards work on every layer at once instead of taking
-        # turns. Even 1,1 split, since with both cards computing every layer
-        # an uneven share makes the slower one gate each token.
-        # Measured A/B against layer split 30,35 (512-token gens, warm cache):
-        #   decode, short ctx   51-53 -> 71 tok/s
-        #   decode, 30.9K ctx   43-45 -> 45-52 tok/s
-        #   prefill, 30.9K      868 -> 879 tok/s (unchanged)
-        #   VRAM                21.3 / 28.3 -> 23.6 / 23.6 GiB
-        # Prompt cache and end-of-turn checkpoints behave identically.
-        # Sampling falls back to CPU in this mode (logged warning); no
-        # measurable cost. Revert: --tensor-split 30,35 + --split-mode layer.
+        # Back to --split-mode layer for this model: tensor mode was measured
+        # on the dense 27B only, and whether it handles the MoE + hybrid
+        # attention graph on b12973 is untested. A/B it once the model is up;
+        # the 27B gained 51-53 -> 71 tok/s short-context from tensor mode.
         - --tensor-split
         - '1,1'
-        # `row` fails at load on b11058 with "device CUDA0 does not support
-        # split buffers" (tried 2026-09-22).
         - --split-mode
-        - tensor
+        - layer
         - --load-mode
         - mmap
+        # The 20B n-gram table is read from disk row by row instead of being
+        # held in RAM or VRAM (needs mmap; auto applies to tensors over
+        # 4 GiB). `off` would pull the whole table into RAM. Stated explicitly
+        # even though it is the default.
+        - --lazy-mode
+        - auto
         # V100 is SM 7.0: flash attention runs on the generic kernel config
         # (the sm70-specific head-256 config is still a draft upstream PR,
         # ggml-org/llama.cpp#27997). It works; it is just not the fast path.
@@ -118,15 +123,17 @@ spec:
         # f16 KV, on purpose and stated explicitly even though it is the
         # default: accuracy over concurrency (the 04-ollama 2026-07-30
         # decision after the fossa-mcp hallucination incident). The 27B's KV
-        # is 64 KiB/token at f16 (measured from Ollama's load log on this
-        # arch), so 262144 ctx = 16 GiB. Do NOT drop to q8_0 to make more
+        # was 64 KiB/token at f16; Qwen4's is not measured here yet (read it
+        # from the first load log). Do NOT drop to q8_0 to make more
         # context or slots fit; that is an explicit decision, not a tuning
         # knob.
         - --cache-type-k
         - f16
         - --cache-type-v
         - f16
-        # Native maximum. With --kv-unified this is ONE 262k pool shared by
+        # 262144, kept from the 27B (Qwen4's native maximum is 1,048,576;
+        # raise only after the KV cost per token is measured). With
+        # --kv-unified this is ONE 262k pool shared by
         # all slots (not 262k each): a lone Hermes turn can use all of it,
         # and concurrent clients share it. Ollama reserves a full window
         # per slot, which is why 04-ollama ran one slot and queued.
@@ -176,21 +183,35 @@ spec:
         - '8'
         - --threads-batch
         - '8'
-        # MTP speculative decoding off the model's own block-64 head (merged
-        # upstream in PR #22673, 2026-05-16; this build has it). Unsloth:
-        # start at 2, try 1-6 — the optimum is hardware-specific. Measured
-        # 2026-09-22 (README.md): depth 2 = 48-50 tok/s decode at 12k ctx with
-        # 75-83% acceptance; depth 4 drops acceptance to ~59% and halves
-        # decode at 39k ctx; MTP off = 17-21 tok/s. Keep 2.
+        # MTP speculative decoding. Unlike the 27B (head inside the GGUF as
+        # block 64), OpenUncensored ships Qwen4's MTP head as a sidecar file,
+        # passed as the draft model. Q8_0 head (2.02 GB), unchanged by the
+        # uncensoring edit. Depth 2: a contributed Tesla V100 32GB row
+        # (sudoingX/qwen4-35b-mtp) measured 69.7 -> 106.9 tok/s at n-max 2 with
+        # 0.80 acceptance on a stock UD-Q4_K_M, and n-max 2 beat 3 on both
+        # NVIDIA cards there. Not measured on this box; try 1-4.
+        # ASSUMPTION: --spec-draft-model is the flag that takes a local MTP
+        # sidecar on b12973 (the model card only shows the -hf form, which
+        # downloads it). Confirm "MTP" in the first load log.
+        - --spec-draft-model
+        - /models/qwen4-35b-a3b-uncensored/openuncensored-Q8_0/mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf
         - --spec-type
         - draft-mtp
         - --spec-draft-n-max
         - '2'
         - --jinja
-        # Unsloth's documented default is xhigh; medium is the balanced
-        # setting. Callers can override per request via chat_template_kwargs.
-        - --chat-template-kwargs
-        - '{"reasoning_effort":"medium"}'
+        # Qwen4's levels are off / low / high / xhigh (no medium, which the
+        # 27B ran at). high is the model's own default, stated explicitly. The
+        # 2026-12-04 Gwen harness showed the thinking variant is the one that
+        # holds up on tool work; non-thinking looped search_history. Callers
+        # can override per request with reasoning_effort.
+        - --reasoning-effort
+        - high
+        # Sampling carried over unchanged from the 27B (Rick's 2026-09-22 and
+        # 2026-11-22 calls). Qwen's own recommendation for Qwen4 is temp 1.0 /
+        # top_p 0.95 / top_k 20 with thinking on and temp 0.7 / top_p 0.8 /
+        # top_k 20 / presence 1.5 with thinking off; send per request or change
+        # here.
         # Precise coding profile — the same numbers as the 04-ollama
         # qwen3.8:27b-mtp-q8-precise tag (temperature 0.15 rather than 0.0
         # because greedy decoding can loop Qwen models; presence 0 because
@@ -232,13 +253,18 @@ spec:
           value: /nv-cache
         - name: CUDA_CACHE_MAXSIZE
           value: '4294967296'
-        # Upstream ggml-org image, pinned by digest (build b12888 since
-        # 2026-12-01, was b11058; the explicit cuda12 tag, CUDA 12.8.1
-        # base — the host driver is 580.x / CUDA 13, which still RUNS 12.x
-        # binaries; a CUDA 13 toolkit cannot BUILD for Volta at all). A BCI
-        # rebuild via lab-image-build is the path if a draft branch is ever
-        # wanted; a maintained vendor image is not a base-image deviation.
-        image: ghcr.io/ggml-org/llama.cpp:server-cuda12-b12888@sha256:4e6f259ed676341a95570fec504ca9d7402ae3fd265c3470afe7f7261112d0bb
+        # Upstream ggml-org image, pinned by digest (build b12973 since
+        # 2026-12-11, was b12888, b11058 before; the explicit cuda12 tag, CUDA
+        # 12.8.1 base — the host driver is 580.x / CUDA 13, which still RUNS
+        # 12.x binaries; a CUDA 13 toolkit cannot BUILD for Volta at all).
+        # Qwen4 support arrived in PR #33626 (first build b12969); b12973 is
+        # the build OpenUncensored and orcarouter tested on, and the first
+        # that keeps the n-gram table on disk. All flags in args were checked
+        # against common/arg.cpp at the b12973 tag (not against a running
+        # --help). A BCI rebuild via lab-image-build is the path if a draft
+        # branch is ever wanted; a maintained vendor image is not a base-image
+        # deviation.
+        image: ghcr.io/ggml-org/llama.cpp:server-cuda12-b12973@sha256:aeea46f3c9140f5d63c15a17a3386499980b60ad993b683a562a48417b037085
         imagePullPolicy: IfNotPresent
         name: llama-server
         ports:
@@ -251,7 +277,7 @@ spec:
             path: /health
             port: http
           periodSeconds: 10
-        # Startup is model load (29 GB through the page cache from NVMe) plus
+        # Startup is model load (59 GB file through the page cache from NVMe) plus
         # the PTX JIT if the host cache is cold. Allow an hour before
         # declaring failure.
         startupProbe:
@@ -265,7 +291,7 @@ spec:
         # NVIDIA_VISIBLE_DEVICES and possibly hand out GPU 0. GPU access comes
         # from runtimeClassName: nvidia plus the explicit UUIDs above.
         # Memory: the weights are on the GPUs; host RAM holds the mmap page
-        # cache for the 29 GB file (file-backed, reclaimable) plus up to
+        # cache for the 59 GB file (file-backed, reclaimable) plus up to
         # 16 GiB of anonymous prompt cache (--cache-ram). 28Gi covers the
         # cache plus process overhead, and sits below what the node can give
         # so the container is contained before the node is; under pressure
