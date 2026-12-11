@@ -139,6 +139,9 @@ bots:
       # admin work moved to Alice. Her kubectl login remains, with no rights.
       clusterAdmin: false
     env:
+      # Voice: say a holding line only when a spoken turn is silent this long.
+      # Cached turns on the local model answer in 3-4 s, so 2 s played it every turn.
+      GWEN_VOICE_HOLD_AFTER_MS: "4000"
       # Rick's numeric Telegram id (@darthzen42), private chat only.
       TELEGRAM_OWNER: "8348730308"
       # Alice's bot @darthzen_alicebot, Claude's bot @darthzen_claudebot and
