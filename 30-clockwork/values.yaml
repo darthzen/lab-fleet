@@ -5,7 +5,7 @@ image:
   repository: registry.ash4d.com/ash4d-lab/clockwork
   # Set to the tag lab-image-build pushed. 0.6.0 was built 2026-12-10 from
   # darthzen/clockwork 7fe6e40 (sha256:93b68f7d...), record-only types (D27, #23).
-  tag: "0.7.1"
+  tag: "0.7.2"
   pullPolicy: IfNotPresent
 
 imagePullSecrets:
