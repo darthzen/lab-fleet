@@ -65,6 +65,15 @@ spec:
                   key: PIPELINE_MCP_TOKEN
             - name: RUNNER_SET_SIZE
               value: {{ .Values.tapestryRunner.setSize | quote }}
+            # Jev key (runner 0.2.0+): picks an outfit when canon names no
+            # outerwear. Secret `tapestry-runner` is created out of band; while
+            # it is missing the runner skips those tickets as before.
+            - name: TYPESAFE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tapestry-runner
+                  key: TYPESAFE_API_KEY
+                  optional: true
             securityContext:
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true
