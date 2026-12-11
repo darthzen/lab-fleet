@@ -1,6 +1,7 @@
 # Fleet bundle — llama.cpp server (raw manifests). Serving
-# Qwen3.8-27B-Uncensored Q8_0 with MTP since 2026-09-22 (Qwen3.8-Flash-Next
-# 2026-09-20 to 09-22; its quants stay on disk, see README.md).
+# Qwen4-35B-A3B-Uncensored Q8_0 (OpenUncensored) with MTP since 2026-12-11
+# (Qwen3.8-27B-Uncensored Q8_0 2026-09-22 to 12-11; Qwen3.8-Flash-Next
+# 2026-09-20 to 09-22; their files stay on disk, see README.md).
 # Takes BOTH Tesla V100s by UUID via runtimeClassName: nvidia (NOT the device
 # plugin). Ollama in 04-ollama and ComfyUI in 07-comfyui are declared at 0
 # replicas while this runs — the 27B at 262k f16 KV holds ~50 GB of the
