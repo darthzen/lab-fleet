@@ -27,11 +27,16 @@ spec:
           type: RuntimeDefault
       containers:
         - name: routing-lab
-          image: registry.ash4d.com/ash4d-lab/routing-lab:0.1.0
+          image: registry.ash4d.com/ash4d-lab/routing-lab:0.2.0
           imagePullPolicy: IfNotPresent
           env:
             - name: OPENROUTER_API_KEY_FILE
               value: /etc/routing-lab/openrouter_api_key
+            # HTTP Basic auth (user demo). Secret routing-lab-auth, key basic_auth,
+            # holds "user:password"; created out of band, never in git. Missing or
+            # unreadable file = every path except /healthz answers 401.
+            - name: ROUTING_LAB_BASIC_AUTH_FILE
+              value: /etc/routing-lab/basic_auth
             - name: ROUTING_LAB_MAX_TOKENS_CAP
               value: "8192"
             - name: ROUTING_LAB_REFERER
@@ -74,9 +79,13 @@ spec:
         - name: tmp
           emptyDir: {}
         - name: secrets
-          secret:
-            secretName: routing-lab
+          projected:
             defaultMode: 0440
+            sources:
+              - secret:
+                  name: routing-lab
+              - secret:
+                  name: routing-lab-auth
 ---
 apiVersion: v1
 kind: Service
