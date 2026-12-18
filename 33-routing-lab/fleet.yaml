@@ -17,8 +17,10 @@
 # ash4d-home tunnel (23-cloudflare-tunnel) -> cloudflared -> this Service
 # DIRECTLY, not via Traefik. No Ingress and no LAN name; the tunnel is the only
 # way in. No Cloudflare Access (Rick, 2026-12-18). The app itself requires
-# HTTP Basic auth (user demo; since 0.2.0); the key's credit limit is the
-# backstop on spend.
+# HTTP Basic auth (user demo; since 0.2.0), and that is the ONLY spend
+# control: the OpenRouter key has no credit limit, reset or expiry (Rick,
+# 2026-12-18). To cap spend, set a limit on the key in OpenRouter; no
+# redeploy needed.
 # Hostname is first-level (or-demo, not demo.or) because Universal SSL covers
 # only *.ash4d.com; demo.or.ash4d.com would need Total TLS / an advanced cert.
 #
@@ -31,7 +33,7 @@
 #       | jq '{apiVersion,kind,type,data,metadata:{name:.metadata.name,namespace:"routing-lab"}}' \
 #       | kubectl --context sdf1 apply -f -
 #   Secret `routing-lab` (never in git), key openrouter_api_key, from a key
-#   created for this service alone (so its usage and limit are its own):
+#   created for this service alone (so its usage is its own; no limit set):
 #     kubectl --context sdf1 -n routing-lab create secret generic routing-lab \
 #       --from-file=openrouter_api_key=$HOME/Developer/keys/openrouter/routing-lab.key
 #   Secret `routing-lab-auth` (never in git), key basic_auth = "demo:<password>",
