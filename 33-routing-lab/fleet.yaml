@@ -1,0 +1,50 @@
+# Fleet bundle — routing-lab (raw manifests): side-by-side OpenRouter routing
+# demo for customer conversations. One prompt, up to four lanes, each with its
+# own routing config (Auto / Auto Code / Pareto / Fusion / Free routers or a
+# fixed model, plus provider routing). Shows served model, host, cost, TTFT,
+# tok/s and the router's openrouter_metadata per lane.
+#
+# Source and image: github.com/darthzen/routing-lab (PRIVATE), built in-cluster
+# by streaming `git archive <sha> | gzip` into a kaniko pod in ns ai with
+# --context=tar://stdin, pushing as robot$claude via ai/harbor-pull.
+# Base is SUSE BCI Python 3.13; stdlib only.
+#
+# The browser never holds the key. The pod's proxy reads it from the mounted
+# Secret and forwards only: POST /api/chat (streamed), GET models, providers,
+# model endpoints, generation. max_tokens is capped server-side (8192).
+#
+# EXPOSURE: PUBLIC — https://or-demo.ash4d.com, proxied CNAME -> the
+# ash4d-home tunnel (23-cloudflare-tunnel) -> cloudflared -> this Service
+# DIRECTLY, not via Traefik. No Ingress and no LAN name; the tunnel is the only
+# way in. No Cloudflare Access (Rick, 2026-12-18): anyone with the URL can run
+# prompts on this key, so the key's own credit limit is the spend control.
+# Hostname is first-level (or-demo, not demo.or) because Universal SSL covers
+# only *.ash4d.com; demo.or.ash4d.com would need Total TLS / an advanced cert.
+#
+# MANUAL PREREQUISITES (before the GitRepo is applied):
+#   Namespace + PodSecurity + pull secret (done 2026-12-18):
+#     kubectl --context sdf1 create namespace routing-lab
+#     kubectl --context sdf1 label namespace routing-lab \
+#       pod-security.kubernetes.io/enforce=restricted
+#     kubectl --context sdf1 -n ai get secret harbor-pull -o json \
+#       | jq '{apiVersion,kind,type,data,metadata:{name:.metadata.name,namespace:"routing-lab"}}' \
+#       | kubectl --context sdf1 apply -f -
+#   Secret `routing-lab` (never in git), key openrouter_api_key, from a key
+#   created for this service alone (so its usage and limit are its own):
+#     kubectl --context sdf1 -n routing-lab create secret generic routing-lab \
+#       --from-file=openrouter_api_key=$HOME/Developer/keys/openrouter/routing-lab.key
+#   DNS: or-demo.ash4d.com CNAME a7ac2482-e55f-49ea-a352-0028a54748c3.cfargotunnel.com,
+#   proxied (orange cloud).
+#   Lives in Cloudflare, not in this repo.
+#   After the tunnel ConfigMap change merges, cloudflared needs a restart to
+#   read it: kubectl --context sdf1 -n cloudflare-tunnel rollout restart deploy/cloudflared
+# Then:
+#   kubectl --context rancher apply -f 14-cluster-mgmt/gitrepos/lab-routing-lab.yaml
+#
+# STATE: none. META lines in the log record requested model, served model,
+# provider and cost per request (no prompts):
+#   kubectl -n routing-lab logs deploy/routing-lab | grep META
+#
+# REMOVE: pause first (spec.paused on lab-routing-lab), or delete the GitRepo
+# to uninstall; then drop the tunnel ingress rule, the DNS record, the namespace, and revoke the key.
+defaultNamespace: routing-lab
