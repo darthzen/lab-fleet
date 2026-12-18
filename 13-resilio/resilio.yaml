@@ -1,3 +1,9 @@
+# Resilio Sync 3.1.3 on SUSE BCI, built from 13-resilio/image/Dockerfile into Harbor.
+# Replaced resilio/sync:latest (frozen at 2.8.1 since 2024-06-03) on 2026-12-18.
+# 3.x migrated the config DBs one-way on first start; the 2.8.1 config backup is
+# /root/resilio-config-2.8.1-20261218-1302.tgz on sdf1.
+# Harbor is private: needs Secret harbor-pull in namespace resilio, created
+# out-of-band (copied from ns ai) and NOT in this repo.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -24,7 +30,7 @@ spec:
         - /mnt/sync/sync.conf
         command:
         - /usr/bin/rslsync
-        image: resilio/sync:latest
+        image: registry.ash4d.com/ash4d-lab/resilio-sync:3.1.3@sha256:ede1a482e4261899b75cd6a59164222e88eb53e47a35c3e23261e6ea450e7390
         name: resilio-sync
         ports:
         - containerPort: 8888
@@ -52,6 +58,8 @@ spec:
         - mountPath: /mnt/sync/folders/Rick's iPhone 7 Camera backup
           name: resilio-root
           subPath: Rick's iPhone 7 Camera backup
+      imagePullSecrets:
+      - name: harbor-pull
       securityContext:
         fsGroup: 100
         runAsGroup: 100
