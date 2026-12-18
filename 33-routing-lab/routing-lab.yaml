@@ -1,0 +1,94 @@
+# routing-lab — see fleet.yaml for exposure, prerequisites and removal.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: routing-lab
+  labels:
+    app: routing-lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: routing-lab
+  template:
+    metadata:
+      labels:
+        app: routing-lab
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: sdf1
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: routing-lab
+          image: registry.ash4d.com/ash4d-lab/routing-lab:0.1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: OPENROUTER_API_KEY_FILE
+              value: /etc/routing-lab/openrouter_api_key
+            - name: ROUTING_LAB_MAX_TOKENS_CAP
+              value: "8192"
+            - name: ROUTING_LAB_REFERER
+              value: https://or-demo.ash4d.com
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 500m
+              memory: 192Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: secrets
+              mountPath: /etc/routing-lab
+              readOnly: true
+      imagePullSecrets:
+        - name: harbor-pull
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: secrets
+          secret:
+            secretName: routing-lab
+            defaultMode: 0440
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: routing-lab
+  labels:
+    app: routing-lab
+spec:
+  type: ClusterIP
+  selector:
+    app: routing-lab
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

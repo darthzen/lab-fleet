@@ -1,0 +1,29 @@
+# Fleet GitRepo — routing-lab namespace.
+#
+# Fleet GitRepo CUSTOM RESOURCE on the RANCHER CONTROLLER (context `rancher`):
+#
+#   kubectl --context rancher apply -f 14-cluster-mgmt/gitrepos/lab-routing-lab.yaml
+#
+# One GitRepo per namespace — see gitrepos/README.md.
+#
+# FRESH INSTALL (2026-12-18), single path, nothing to adopt. Prerequisites
+# (namespace, harbor-pull, Secret routing-lab, DNS) are in 33-routing-lab/fleet.yaml.
+#
+# 🔴 Do NOT roll back by removing the path once synced; use spec.paused.
+apiVersion: fleet.cattle.io/v1alpha1
+kind: GitRepo
+metadata:
+  name: lab-routing-lab
+  namespace: fleet-default
+spec:
+  repo: https://github.com/darthzen/lab-fleet
+  branch: main
+  pollingInterval: 60s
+  paths:
+    - 33-routing-lab
+  targets:
+    - clusterSelector:
+        matchLabels:
+          ash4d-lab: ""
+  correctDrift:
+    enabled: true

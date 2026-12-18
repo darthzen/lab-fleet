@@ -31,6 +31,11 @@ data:
       # yet (the car must load it login-free); see that bundle's fleet.yaml.
       - hostname: tesladash.ash4d.com
         service: http://tesladash.tesla-dash.svc.cluster.local:8080
+      # routing-lab (33-routing-lab): OpenRouter routing demo, public, straight
+      # to the ClusterIP Service like tesla-dash. No Access by decision; the
+      # OpenRouter key's credit limit caps spend. See that bundle's fleet.yaml.
+      - hostname: or-demo.ash4d.com
+        service: http://routing-lab.routing-lab.svc.cluster.local:8080
       # claude-ssh: SSH into Claude's scratch container (systemd-nspawn
       # 'claude' on sdf1, sshd on host port 2222, key-only) for cloud Claude
       # sessions. Gated at the edge by Cloudflare Access app 'claude-ssh'
