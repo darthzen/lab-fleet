@@ -16,8 +16,9 @@
 # EXPOSURE: PUBLIC — https://or-demo.ash4d.com, proxied CNAME -> the
 # ash4d-home tunnel (23-cloudflare-tunnel) -> cloudflared -> this Service
 # DIRECTLY, not via Traefik. No Ingress and no LAN name; the tunnel is the only
-# way in. No Cloudflare Access (Rick, 2026-12-18): anyone with the URL can run
-# prompts on this key, so the key's own credit limit is the spend control.
+# way in. No Cloudflare Access (Rick, 2026-12-18). The app itself requires
+# HTTP Basic auth (user demo; since 0.2.0); the key's credit limit is the
+# backstop on spend.
 # Hostname is first-level (or-demo, not demo.or) because Universal SSL covers
 # only *.ash4d.com; demo.or.ash4d.com would need Total TLS / an advanced cert.
 #
@@ -33,6 +34,10 @@
 #   created for this service alone (so its usage and limit are its own):
 #     kubectl --context sdf1 -n routing-lab create secret generic routing-lab \
 #       --from-file=openrouter_api_key=$HOME/Developer/keys/openrouter/routing-lab.key
+#   Secret `routing-lab-auth` (never in git), key basic_auth = "demo:<password>",
+#   created 2026-12-18; the password is held only in this Secret:
+#     kubectl --context sdf1 -n routing-lab create secret generic routing-lab-auth \
+#       --from-literal=basic_auth='demo:<password>'
 #   DNS: or-demo.ash4d.com CNAME a7ac2482-e55f-49ea-a352-0028a54748c3.cfargotunnel.com,
 #   proxied (orange cloud).
 #   Lives in Cloudflare, not in this repo.
