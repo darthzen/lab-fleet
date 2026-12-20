@@ -52,6 +52,11 @@ spec:
               value: postgresql://hindsight:$(POSTGRES_PASSWORD)@hindsight-postgres:5432/hindsight
             - name: HINDSIGHT_API_PORT
               value: "8888"
+            # Stable worker id: the default is the pod hostname, which changes on
+            # every restart and strands tasks left in 'processing'. One replica,
+            # Recreate strategy, so a fixed value is safe.
+            - name: HINDSIGHT_API_WORKER_ID
+              value: hindsight-api-0
             # --- auth: every request needs the bearer key (401 without) ---
             - name: HINDSIGHT_API_TENANT_EXTENSION
               value: hindsight_api.extensions.builtin.tenant:ApiKeyTenantExtension

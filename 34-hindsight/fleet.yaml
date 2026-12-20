@@ -31,6 +31,8 @@
 #     `Authorization: Bearer <HINDSIGHT_API_TENANT_API_KEY>` or gets 401.
 #     It is ONE shared key for every bank on the instance. No Cloudflare
 #     Access in front (API and MCP clients cannot do an interactive login).
+#     The tunnel answers 404 for /metrics, /docs, /redoc and /openapi.json,
+#     which the server would otherwise serve without a key.
 #   - Control plane UI: ClusterIP only, NOT on the tunnel. Reach it with
 #       kubectl -n hindsight port-forward svc/hindsight-control-plane 3000:3000
 #     and log in with HINDSIGHT_CP_ACCESS_KEY.

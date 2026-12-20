@@ -44,4 +44,15 @@ data:
       # `cloudflared access ssh` as the ProxyCommand.
       - hostname: claude-ssh.ash4d.com
         service: ssh://192.168.7.149:2222
+      # hindsight (34-hindsight): self-hosted agent memory API, straight to the
+      # ClusterIP Service like tesla-dash. No Access; the API itself returns 401
+      # without the tenant API key (bearer). The first rule hides the paths the
+      # server answers WITHOUT a key (Prometheus metrics, OpenAPI docs) from
+      # the internet; /health stays reachable. The control plane UI is not on
+      # the tunnel. See that bundle's fleet.yaml.
+      - hostname: hindsight.ash4d.com
+        path: ^/(metrics|docs|redoc|openapi\.json)
+        service: http_status:404
+      - hostname: hindsight.ash4d.com
+        service: http://hindsight-api.hindsight.svc.cluster.local:8888
       - service: http_status:404
