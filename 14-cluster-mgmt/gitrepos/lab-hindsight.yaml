@@ -1,0 +1,30 @@
+# Fleet GitRepo — hindsight namespace.
+#
+# Fleet GitRepo CUSTOM RESOURCE on the RANCHER CONTROLLER (context `rancher`):
+#
+#   kubectl --context rancher apply -f 14-cluster-mgmt/gitrepos/lab-hindsight.yaml
+#
+# One GitRepo per namespace — see gitrepos/README.md.
+#
+# ADOPTION (single path): the manifests were applied by hand on 2026-12-20, so
+# the bundle sets helm.takeOwnership. Prerequisites (namespace, Secret
+# hindsight, DNS) are in 34-hindsight/fleet.yaml.
+#
+# 🔴 Do NOT roll back by removing the path once synced; use spec.paused.
+apiVersion: fleet.cattle.io/v1alpha1
+kind: GitRepo
+metadata:
+  name: lab-hindsight
+  namespace: fleet-default
+spec:
+  repo: https://github.com/darthzen/lab-fleet
+  branch: main
+  pollingInterval: 60s
+  paths:
+    - 34-hindsight
+  targets:
+    - clusterSelector:
+        matchLabels:
+          ash4d-lab: ""
+  correctDrift:
+    enabled: true

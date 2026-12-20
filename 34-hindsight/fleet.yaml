@@ -1,0 +1,74 @@
+# Fleet bundle — Hindsight (raw manifests): self-hosted agent memory on sdf1.
+#
+# Open-source Hindsight (github.com/vectorize-io/hindsight, MIT), the same
+# software as the hosted service Rick's Claude clients use today. First tenant
+# is the `nate` bank, the memory for Rick's brother's private voice agent.
+# Rick's own `default` bank still lives in Hindsight Cloud and moves here later.
+#
+# 🔴 BANK RULE: do NOT create a bank called `default` on this instance, and do
+# not point any of Rick's existing clients at it yet. A bank is created on a
+# client's first write, and the cloud export can only be imported into an
+# instance where `default` does not exist. Import first, repoint clients after.
+#
+# PRIVACY — nothing in this bundle sends memory content off the box:
+#   - LLM (fact extraction, reflect): the lab llama-server (26-llama-server),
+#     in-cluster, via its OpenAI-compatible API. If llama-server is scaled to 0
+#     (ComfyUI has the V100s), retains queue and retry; recall still works.
+#     Moving this to OpenRouter is allowed ONLY with a key whose account
+#     enforces ZDR, since that path carries the bank owner's conversations.
+#   - Embeddings and reranker: the models bundled in the full hindsight-api
+#     image, on CPU. No GPU, no CUDA, no external embedding API.
+#   - Tracing/OTLP export: off (upstream default).
+#
+# EXPOSURE:
+#   - API: ClusterIP hindsight-api:8888. In-cluster clients use
+#     http://hindsight-api.hindsight.svc.cluster.local:8888 and should never
+#     go out through the tunnel.
+#   - PUBLIC: https://hindsight.ash4d.com -> ash4d-home tunnel
+#     (23-cloudflare-tunnel) -> hindsight-api Service directly (tesla-dash
+#     pattern, no Traefik, no LAN name). The API is gated by the built-in
+#     API-key tenant extension: every request needs
+#     `Authorization: Bearer <HINDSIGHT_API_TENANT_API_KEY>` or gets 401.
+#     It is ONE shared key for every bank on the instance. No Cloudflare
+#     Access in front (API and MCP clients cannot do an interactive login).
+#   - Control plane UI: ClusterIP only, NOT on the tunnel. Reach it with
+#       kubectl -n hindsight port-forward svc/hindsight-control-plane 3000:3000
+#     and log in with HINDSIGHT_CP_ACCESS_KEY.
+#
+# MANUAL PREREQUISITES (done 2026-12-20):
+#   kubectl --context sdf1 create namespace hindsight
+#   kubectl --context sdf1 label namespace hindsight \
+#     pod-security.kubernetes.io/enforce=restricted
+#   Secret `hindsight` (never in git), three random hex values generated on
+#   sdf1 and held only in the Secret:
+#     POSTGRES_PASSWORD, HINDSIGHT_API_TENANT_API_KEY, HINDSIGHT_CP_ACCESS_KEY
+#   Read the API key for a client with:
+#     kubectl -n hindsight get secret hindsight \
+#       -o jsonpath='{.data.HINDSIGHT_API_TENANT_API_KEY}' | base64 -d
+#   Canonical copy belongs in ~/Developer/keys/hindsight/ on Rick's Mac.
+#   DNS: hindsight.ash4d.com CNAME a7ac2482-e55f-49ea-a352-0028a54748c3.cfargotunnel.com,
+#   proxied (orange cloud). Lives in Cloudflare, not in this repo.
+# Then:
+#   kubectl --context rancher apply -f 14-cluster-mgmt/gitrepos/lab-hindsight.yaml
+#
+# The manifests were applied BY HAND on 2026-12-20 (no rancher context was
+# reachable from the session that built this), so the GitRepo apply is an
+# ADOPTION, hence takeOwnership below. Adoption is metadata-only.
+#
+# STATE: PostgreSQL 17 + pgvector, 10Gi on the `freezer` StorageClass
+# (reclaim Retain). That volume IS the memory; nothing else holds state.
+# Back it up before any Postgres image change.
+#
+# IMAGES: upstream vendor images (hindsight-api, hindsight-control-plane,
+# pgvector/pgvector), pinned by version. Same call as cloudflared and the
+# Clockwork Postgres: third-party software on its vendor's release channel.
+#
+# REMOVE: pause first (spec.paused on lab-hindsight). Deleting the GitRepo
+# uninstalls the workloads; the freezer PV is retained. Then drop the tunnel
+# ingress rule and the DNS record.
+defaultNamespace: hindsight
+
+# Raw-manifest bundle, but Fleet still deploys it via Helm internally — so
+# adopting the objects that are already on the cluster needs takeOwnership.
+helm:
+  takeOwnership: true
