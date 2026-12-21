@@ -1,9 +1,89 @@
-# 26 — llama.cpp server: Qwen4-35B-A3B-Uncensored (Q8_0 + MTP) on both V100s
+# 26 — llama.cpp server: Muse Glimmer 1.5 30B (Q8_0 + DFlash-2 drafter) on both V100s
 
-> **2026-12-11: model changed to `OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF`
-> Q8_0, image to b12973.** See "Qwen4 (2026-12-11)" directly below. Every
-> section after it describes the Qwen3.8-27B setup that ran 2026-09-22 to
-> 2026-12-11 and is kept as the record; its numbers do not apply to Qwen4.
+> **2026-12-21: model changed to `bartowski/Muse-Glimmer-1.5-30B-GGUF` Q8_0,
+> image to b13537, context to 524288.** See "Muse Glimmer 1.5 (2026-12-21)"
+> directly below. The "Qwen4 (2026-12-11)" section after it is the record of
+> the previous model, and everything after that describes the Qwen3.8-27B
+> setup that ran 2026-09-22 to 2026-12-11; their numbers do not apply to
+> Glimmer.
+
+## Muse Glimmer 1.5 (2026-12-21)
+
+- **Why:** Rick, 2026-12-21: "Let's switch to Glimmer over Qwen for now. The
+  potential context window increase is very promising, and tokens per second
+  isn't a barrier if it's using fewer tokens."
+- **Files** in `/var/lib/models/muse-glimmer-1.5-30b/bartowski-Q8_0/`:
+  `Muse-Glimmer-1.5-30B-Q8_0.gguf` (29,612,982,656 bytes, sha256
+  `12d047faeace2e4f4f8869956196039ee234d8bc2c6372402038d3524ff221e9`) and
+  `dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf` (2,959,527,008, sha256
+  `1be61a65b35fd9928ce0d54e3f5cac122f7550749739f7e8c8f8180321b9cdfd`).
+  Downloaded and checksum-verified 2026-12-20. The `download.sh` beside them
+  was written afterwards in the same form as the other models' and has not
+  itself been run.
+- **Stock build, not uncensored.** Every model served here since 2026-09-22
+  was an uncensored build, and Tapestry extraction was kept on the local model
+  (2026-12-07) because it had no soft refusals. This file's refusal behaviour
+  is not measured. Uncensored Q8_0 builds of Glimmer exist
+  (`KarlKinda/Muse-Glimmer-1.5-30B-Uncensored-GGUF`, 29.6 GB) and are not on
+  disk.
+- **No vision.** Qwen4 ran with its projector; Glimmer's
+  (`mmproj-...-bf16.gguf`, 3.85 GB) is not on disk and `--mmproj` is not set.
+- **Alias** `muse-glimmer-1.5-30b`. Clients still naming
+  `qwen4-35b-a3b-uncensored` or `qwen3.8-27b-uncensored` keep working
+  (single-model mode ignores the name).
+- **Image** `server-cuda12-b13537`, pinned by digest. Glimmer needs a build
+  from 2026-12-18 or later. Qwen4 was run on b13537 too and behaved the same
+  as on b12973.
+- **Changed args:** `--model`, `--alias`, `--mmproj` (removed),
+  `--spec-draft-model` (the DFlash-2 drafter), `--spec-type draft-dflash` (was
+  `draft-mtp`), `--spec-draft-n-max` (removed; the build's default is 3),
+  `--ctx-size 524288` (was 262144).
+- **Unchanged:** f16 KV, 5 slots, unified KV, 16 GiB prompt cache, layer
+  split 1,1, `--reasoning-effort high`, sampling profile (temp 0.15; Meta's
+  card recommends temp 1.0 / top-p 0.95 / top-k 64), memory limits, GPU pin.
+
+### Measured on this box (2026-12-20 and 2026-12-21, b13537, these flags)
+
+VRAM after long prompts, in MiB as DCGM reports them (each card has 32,510):
+
+| Context pool | Card 0 | Card 1 | Total of 65,020 |
+|---|---|---|---|
+| 262144 | 18,855 | 20,373 | 39,228 |
+| **524288 (current)** | 21,421 | 23,195 | 44,616 |
+| 1048576 | 26,557 | 28,843 | 55,400 |
+
+About 21 KiB of f16 KV per token (5,388 MiB per 262144 tokens). Readings taken
+right at load are 1-4 GiB lower. Qwen4 at 262144 held 25,671 / 28,015 (53,686).
+
+Speed and results against Qwen4 (same test set, both at 262144):
+
+| | Glimmer 1.5 Q8_0 | Qwen4 35B-A3B Q8_0 |
+|---|---|---|
+| Prompt reading, ~7K / 27K / 55K tokens | 1228 / 1212 / 1132 tok/s | 2001 / 1833 / 1578 tok/s (at 8.5K / 34K / 68K: the same text is ~20 % fewer tokens for Glimmer) |
+| Decode, short to 64K context | 56-63 tok/s | 83-90 tok/s |
+| Graded items (math, code, extraction, instructions, long-context recall) | 22 / 22 | 21 / 22 |
+| 18 shared reasoning items | 210 s, 11.8K output tokens | 113 s, 11.2K output tokens |
+| Drafter | DFlash-2: 69-92 % accepted, 3.1-3.8 tokens per step | MTP n-max 2 |
+
+Long prompts (2026-12-21, one cold prompt each, three facts planted at 20 %,
+50 % and 85 % of the text, reasoning effort low):
+
+| Pool | Prompt | Read | Decode after it | Found all three |
+|---|---|---|---|---|
+| 1048576 | 50,422 tokens | 48 s (1,053 tok/s) | 66 tok/s | yes |
+| 1048576 | 200,952 tokens | 279 s (720 tok/s) | 27.5 tok/s | yes |
+| 524288 | 50,422 tokens | 58 s (864 tok/s) | 49 tok/s | yes |
+| 524288 | 200,952 tokens | 310 s (647 tok/s) | 29 tok/s | yes |
+
+Decode figures in this table come from 77 generated tokens each.
+
+- **Not measured:** refusal rate, tool calling through Gwen's own turn loop,
+  whether `reasoning_effort: none` can be made to stop the reasoning (it did
+  not in the benchmark), tensor split mode, a prompt longer than 201K tokens,
+  host-RAM cost of the prompt cache at this pool size.
+- **Go back:** revert this commit. The Qwen4 files are still in
+  `qwen4-35b-a3b-uncensored/openuncensored-Q8_0/`, and b13537 runs Qwen4, so
+  the image line can stay.
 
 ## Qwen4 (2026-12-11)
 
@@ -61,7 +141,8 @@ Fleet-managed.
 |---|---|---|
 | 2026-09-20 | Qwen3.8-Flash-Next (unsloth UD-Q4_K_XL → UD-IQ4_XS → mradermacher uncensored IQ4_XS) | Try the 125B MoE preview. See "Flash-Next" below — everything needed to run it again is there. |
 | 2026-09-22 | Qwen3.8-27B-Uncensored Q8_0 (mradermacher) | Rick: back to the 27B, uncensored. Served here rather than by 04-ollama because llama-server can do things Ollama cannot (next section). |
-| 2026-12-11 | **Qwen4-35B-A3B-Uncensored Q8_0** (OpenUncensored) | Rick: replace the 27B with an uncensored Qwen4 35B. |
+| 2026-12-11 | Qwen4-35B-A3B-Uncensored Q8_0 (OpenUncensored) | Rick: replace the 27B with an uncensored Qwen4 35B. |
+| 2026-12-21 | **Muse-Glimmer-1.5-30B Q8_0** (bartowski, stock) | Rick: switch to Glimmer for now, for the larger context window. Benchmarked against Qwen4 on 2026-12-20. |
 
 ## Why llama-server for the 27B and not Ollama
 
