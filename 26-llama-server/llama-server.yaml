@@ -7,7 +7,7 @@ metadata:
   namespace: ai
 spec:
   # Gwen runs on OpenRouter by default (0.10.0 model profiles) and uses the
-  # local uncensored Qwen4 35B-A3B served here when her `local` profile is
+  # local Muse Glimmer 1.5 30B served here when her `local` profile is
   # active. It holds both V100s. The model files stay on disk.
   # Alice owns this number at run time (WP-02, through pipeline-mcp). The value
   # in git is the count on first install only; diff.comparePatches in
@@ -38,9 +38,8 @@ spec:
         - |
           set -u
           want="
-          qwen4-35b-a3b-uncensored/openuncensored-Q8_0/Qwen4-35B-A3B-Uncensored-Q8_0.gguf 59402710592
-          qwen4-35b-a3b-uncensored/openuncensored-Q8_0/mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf 2018664608
-          qwen4-35b-a3b-uncensored/openuncensored-Q8_0/mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf 902822528
+          muse-glimmer-1.5-30b/bartowski-Q8_0/Muse-Glimmer-1.5-30B-Q8_0.gguf 29612982656
+          muse-glimmer-1.5-30b/bartowski-Q8_0/dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf 2959527008
           "
           check() {
             echo "$want" | while read -r f size; do
@@ -59,29 +58,31 @@ spec:
           readOnly: true
       containers:
       - args:
-        # OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF Q8_0 (59.4 GB, one file)
-        # since 2026-12-11 (Rick: "find an uncensored qwen4:35b ... instead of
-        # the current qwen3.8:27b", then "go ahead and do the change"). Qwen4
-        # 35B-A3B: 35B MoE, ~3B active per token (256 routed experts, top-8,
-        # plus one shared), 40 layers (30 Gated DeltaNet + 10 sparse
-        # attention), a 20B n-gram embedding table read at layer 2, native 1M
-        # context. Refusal-direction edit by OpenUncensored — the same weights
-        # as the `openuncensored` provider used in the 2026-12-04/06 A/B.
-        # Published for this file: 2/100 refusals thinking off, 3/100 thinking
-        # on (stock 97 / 99), MMLU unchanged. Replaced
-        # mradermacher/Qwen3.8-27B-Uncensored Q8_0 (2026-09-22 to 2026-12-11);
-        # that file stays on disk, so going back is a revert of this commit.
+        # bartowski/Muse-Glimmer-1.5-30B-GGUF Q8_0 (29.6 GB, one file) since
+        # 2026-12-21 (Rick: "Let's switch to Glimmer over Qwen for now. The
+        # potential context window increase is very promising"). Meta's Muse
+        # Glimmer 1.5: 29.6B dense, 52 layers (13 global attention + 39
+        # sliding-window, window 2048), native context over 1M, Apache 2.0.
+        # This is the STOCK build, not an uncensored one: every model served
+        # here since 2026-09-22 was uncensored, and Tapestry extraction was
+        # kept local on 2026-12-07 because the uncensored model had no soft
+        # refusals. Refusal behaviour of this file is not measured here.
+        # Replaced OpenUncensored/Qwen4-35B-A3B-Uncensored Q8_0 (2026-12-11 to
+        # 2026-12-21); that file stays on disk, so going back is a revert of
+        # this commit.
         - --model
-        - /models/qwen4-35b-a3b-uncensored/openuncensored-Q8_0/Qwen4-35B-A3B-Uncensored-Q8_0.gguf
+        - /models/muse-glimmer-1.5-30b/bartowski-Q8_0/Muse-Glimmer-1.5-30B-Q8_0.gguf
         # New alias. In single-model mode llama-server answers whatever
-        # `model` a request names, so clients still sending
-        # qwen3.8-27b-uncensored (Gwen's GWEN_FRONT_MODEL, Hermes, tapestry)
-        # keep working; rename them when convenient.
+        # `model` a request names (checked on b13537 2026-12-21), so clients
+        # still sending qwen4-35b-a3b-uncensored or qwen3.8-27b-uncensored
+        # (Hermes, tapestry, pipeline-mcp) keep working; rename them when
+        # convenient.
         - --alias
-        - qwen4-35b-a3b-uncensored
-        # Vision projector (BF16, 903 MB). Not changed by the uncensoring edit.
-        - --mmproj
-        - /models/qwen4-35b-a3b-uncensored/openuncensored-Q8_0/mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf
+        - muse-glimmer-1.5-30b
+        # No --mmproj: Glimmer's vision projector (bartowski
+        # mmproj-...-bf16.gguf, 3.85 GB) is not on disk, so this server takes
+        # text only. Qwen4 ran with its projector. Download it and add the
+        # flag to get image input back; it costs about 4 GiB of VRAM.
         - --host
         - 0.0.0.0
         - --port
@@ -91,28 +92,31 @@ spec:
         - 'off'
         - --n-gpu-layers
         - all
-        # NOT MEASURED ON THIS BOX YET. Derived budget: AtomicChat's Q8_0 of
-        # the same model reports 36.8 GB GPU-resident from a 60.0 GB file (the
-        # n-gram table stays on disk, see --lazy-mode); KV is unknown for this
-        # arch (10 attention layers of 40, against 16 of 64 on the 27B at
-        # 64 KiB/token) — assume up to ~10-16 GiB at 262144 f16. Expect roughly
-        # 50-58 of 64 GiB. Check nvidia-smi after the first load and rebalance
-        # --tensor-split if either card sits above 29 GiB.
+        # MEASURED on this box, 2026-12-20/21, b13537, these flags, after long
+        # prompts. MiB as DCGM reports them (card 0 / card 1); each card has
+        # 32,510:
+        #   262144 ctx   18,855 / 20,373   39,228 total
+        #   524288 ctx   21,421 / 23,195   44,616 total   <- current
+        #   1048576 ctx  26,557 / 28,843   55,400 total
+        # (Qwen4 at 262144 held 25,671 / 28,015.) That is about 21 KiB of f16
+        # KV per token (5,388 MiB per 262144) on top of ~33,800 MiB for
+        # weights, drafter and compute buffers. Readings taken right at load
+        # are lower by 1-4 GiB; the buffers fill on the first long prompt. An
+        # even split puts ~2 GiB more on card 1; rebalance --tensor-split only
+        # if a card passes 29,000 MiB.
         #
-        # Back to --split-mode layer for this model: tensor mode was measured
-        # on the dense 27B only, and whether it handles the MoE + hybrid
-        # attention graph on b12973 is untested. A/B it once the model is up;
-        # the 27B gained 51-53 -> 71 tok/s short-context from tensor mode.
+        # --split-mode layer is what the benchmark and the context probe ran.
+        # Tensor mode gained the dense 27B 51-53 -> 71 tok/s short-context and
+        # is untested on Glimmer.
         - --tensor-split
         - '1,1'
         - --split-mode
         - layer
         - --load-mode
         - mmap
-        # The 20B n-gram table is read from disk row by row instead of being
-        # held in RAM or VRAM (needs mmap; auto applies to tensors over
-        # 4 GiB). `off` would pull the whole table into RAM. Stated explicitly
-        # even though it is the default.
+        # Kept from the Qwen4 setup, where it left that model's 20B n-gram
+        # table on disk. It is the default, and Glimmer was measured with it
+        # set.
         - --lazy-mode
         - auto
         # V100 is SM 7.0: flash attention runs on the generic kernel config
@@ -123,25 +127,33 @@ spec:
         # f16 KV, on purpose and stated explicitly even though it is the
         # default: accuracy over concurrency (the 04-ollama 2026-07-30
         # decision after the fossa-mcp hallucination incident). The 27B's KV
-        # was 64 KiB/token at f16; Qwen4's is not measured here yet (read it
-        # from the first load log). Do NOT drop to q8_0 to make more
+        # was 64 KiB/token at f16; Glimmer's is about 20 KiB/token (measured,
+        # see the table above). Do NOT drop to q8_0 to make more
         # context or slots fit; that is an explicit decision, not a tuning
         # knob.
         - --cache-type-k
         - f16
         - --cache-type-v
         - f16
-        # 262144, kept from the 27B (Qwen4's native maximum is 1,048,576;
-        # raise only after the KV cost per token is measured). With
-        # --kv-unified this is ONE 262k pool shared by
-        # all slots (not 262k each): a lone Hermes turn can use all of it,
+        # 524288 since 2026-12-21, double the 262144 that the 27B and Qwen4
+        # ran: Glimmer's KV is small enough to hold it at f16 with about 20 GiB
+        # of the two cards free. 524288 is the "close to 512K" Rick named as the
+        # ideal on 2026-12-20. 1048576 was also loaded and tested (55,400 MiB,
+        # card 1 at 28,843 of 32,510); it is a one-line change here.
+        # What a long cold prompt costs (2026-12-21, one prompt each): 50K
+        # tokens read in 48-58 s; 201K tokens read in 279 s with the pool at
+        # 1048576 and 310 s at 524288 (650-720 tok/s), and decode right after
+        # it ran at 27-29 tok/s against 49-66 after the 50K prompt. Three
+        # planted facts were found in all four runs.
+        # With --kv-unified this is ONE pool shared by
+        # all slots (not 524k each): a lone Hermes turn can use all of it,
         # and concurrent clients share it. Ollama reserves a full window
         # per slot, which is why 04-ollama ran one slot and queued.
         # 5 slots since 2026-10-28: one main agent thread plus four
         # sub-agents run at once instead of the 3rd+ queueing. Extra slots
         # cost no VRAM up front with the unified pool.
         - --ctx-size
-        - '262144'
+        - '524288'
         - --parallel
         - '5'
         - --kv-unified
@@ -160,7 +172,10 @@ spec:
         # supported by this context, it will be disabled" for this hybrid model
         # with MTP, so the flag did nothing.
         #
-        # Context checkpoints. 3/4 of Qwen3.8-27B's layers are recurrent and
+        # Context checkpoints (comment written for the 27B; the flag is
+        # carried over unchanged and its effect on Glimmer, whose 39
+        # sliding-window layers also cannot rewind freely, is not measured).
+        # 3/4 of Qwen3.8-27B's layers are recurrent and
         # cannot rewind to an arbitrary token, so a prompt that diverges from
         # the cached one (edited history, stripped thinking, compaction) can
         # only resume from a saved checkpoint before the divergence point. At
@@ -183,35 +198,29 @@ spec:
         - '8'
         - --threads-batch
         - '8'
-        # MTP speculative decoding. Unlike the 27B (head inside the GGUF as
-        # block 64), OpenUncensored ships Qwen4's MTP head as a sidecar file,
-        # passed as the draft model. Q8_0 head (2.02 GB), unchanged by the
-        # uncensoring edit. Depth 2: a contributed Tesla V100 32GB row
-        # (sudoingX/qwen4-35b-mtp) measured 69.7 -> 106.9 tok/s at n-max 2 with
-        # 0.80 acceptance on a stock UD-Q4_K_M, and n-max 2 beat 3 on both
-        # NVIDIA cards there. Not measured on this box; try 1-4.
-        # ASSUMPTION: --spec-draft-model is the flag that takes a local MTP
-        # sidecar on b12973 (the model card only shows the -hf form, which
-        # downloads it). Confirm "MTP" in the first load log.
+        # Speculative decoding with Glimmer's DFlash-2 drafter, a 2.96 GB
+        # sidecar passed as the draft model (b13537 logs it as
+        # 'draft-dflash2', n_max=3, block_size=16). Measured 2026-12-20 over
+        # the benchmark: 69-92 % of drafted tokens accepted, mean 3.1-3.8
+        # tokens per step, 56-63 tok/s decode up to 64K of context. Depth is
+        # left at the build's default; --spec-draft-n-max is not set.
+        # Qwen4's MTP head ('draft-mtp', n-max 2) is what this replaced.
         - --spec-draft-model
-        - /models/qwen4-35b-a3b-uncensored/openuncensored-Q8_0/mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf
+        - /models/muse-glimmer-1.5-30b/bartowski-Q8_0/dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf
         - --spec-type
-        - draft-mtp
-        - --spec-draft-n-max
-        - '2'
+        - draft-dflash
         - --jinja
-        # Qwen4's levels are off / low / high / xhigh (no medium, which the
-        # 27B ran at). high is the model's own default, stated explicitly. The
-        # 2026-12-04 Gwen harness showed the thinking variant is the one that
-        # holds up on tool work; non-thinking looped search_history. Callers
-        # can override per request with reasoning_effort.
+        # Glimmer's levels are low / medium / high / xhigh. high is kept from
+        # Qwen4 and is what the 2026-12-20 benchmark ran (22/22 graded items).
+        # There is no working "off": reasoning_effort none was sent in that
+        # benchmark and the model still reasoned. Callers can override per
+        # request with reasoning_effort.
         - --reasoning-effort
         - high
         # Sampling carried over unchanged from the 27B (Rick's 2026-09-22 and
-        # 2026-11-22 calls). Qwen's own recommendation for Qwen4 is temp 1.0 /
-        # top_p 0.95 / top_k 20 with thinking on and temp 0.7 / top_p 0.8 /
-        # top_k 20 / presence 1.5 with thinking off; send per request or change
-        # here.
+        # 2026-11-22 calls), and it is the profile the Glimmer benchmark ran
+        # on. Meta's card for Glimmer recommends temp 1.0 / top_p 0.95 /
+        # top_k 64; send per request or change here.
         # Precise coding profile — the same numbers as the 04-ollama
         # qwen3.8:27b-mtp-q8-precise tag (temperature 0.15 rather than 0.0
         # because greedy decoding can loop Qwen models; presence 0 because
@@ -253,18 +262,20 @@ spec:
           value: /nv-cache
         - name: CUDA_CACHE_MAXSIZE
           value: '4294967296'
-        # Upstream ggml-org image, pinned by digest (build b12973 since
-        # 2026-12-11, was b12888, b11058 before; the explicit cuda12 tag, CUDA
+        # Upstream ggml-org image, pinned by digest (build b13537 since
+        # 2026-12-21 — Glimmer needs a build from 2026-12-18 or later; was
+        # b12973, b12888, b11058 before; the explicit cuda12 tag, CUDA
         # 12.8.1 base — the host driver is 580.x / CUDA 13, which still RUNS
         # 12.x binaries; a CUDA 13 toolkit cannot BUILD for Volta at all).
-        # Qwen4 support arrived in PR #33626 (first build b12969); b12973 is
-        # the build OpenUncensored and orcarouter tested on, and the first
-        # that keeps the n-gram table on disk. All flags in args were checked
-        # against common/arg.cpp at the b12973 tag (not against a running
-        # --help). A BCI rebuild via lab-image-build is the path if a draft
-        # branch is ever wanted; a maintained vendor image is not a base-image
-        # deviation.
-        image: ghcr.io/ggml-org/llama.cpp:server-cuda12-b12973@sha256:aeea46f3c9140f5d63c15a17a3386499980b60ad993b683a562a48417b037085
+        # Glimmer support arrived in PR #35153 (2026-12-18). b13537 was run on
+        # this box on 2026-12-20 with the previous production flags against
+        # both Glimmer and Qwen4 (Qwen4 scored and ran the same as on b12973,
+        # so a revert of the model does not need a revert of the image), and
+        # its --help lists every flag in args. Digest read from the registry
+        # and matched against the image the test pod ran. A BCI rebuild via
+        # lab-image-build is the path if a draft branch is ever wanted; a
+        # maintained vendor image is not a base-image deviation.
+        image: ghcr.io/ggml-org/llama.cpp:server-cuda12-b13537@sha256:d940224284b7cff401b03b7b66e322ab76afbccfb09107d1a13f8e256ddface3
         imagePullPolicy: IfNotPresent
         name: llama-server
         ports:
@@ -291,7 +302,7 @@ spec:
         # NVIDIA_VISIBLE_DEVICES and possibly hand out GPU 0. GPU access comes
         # from runtimeClassName: nvidia plus the explicit UUIDs above.
         # Memory: the weights are on the GPUs; host RAM holds the mmap page
-        # cache for the 59 GB file (file-backed, reclaimable) plus up to
+        # cache for the 29.6 GB file (file-backed, reclaimable) plus up to
         # 16 GiB of anonymous prompt cache (--cache-ram). 28Gi covers the
         # cache plus process overhead, and sits below what the node can give
         # so the container is contained before the node is; under pressure
