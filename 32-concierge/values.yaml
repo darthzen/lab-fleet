@@ -228,6 +228,30 @@ bots:
       TELEGRAM_OWNER: "8348730308"
       TELEGRAM_PEERS: "9002309789,9206722802,9180081595"
 
+# The voice page (darthzen/voice-page, private): a hands-free page for a bot
+# that runs the voice adapter. One light, no keyboard, passkey lock. Read
+# templates/voice-page.yaml. Rick 2026-12-20: rewrite of the avatar test page
+# that lived on his Mac; LAN only, reached from outside over Tailscale.
+voicePage:
+  # Built by kaniko from darthzen/voice-page 400ef6d and read back by running it.
+  image: registry.ash4d.com/ash4d-lab/voice-page:0.1.0@sha256:aa15369af2380e85b534f61ae6820ce9b65e0843d034f4485224fc72a2dd9332
+  speech:
+    enabled: true
+    # The hand-run pod concierge/avatar-voice-1070 (GTX 1070): faster-whisper
+    # on 8771 and Gwen's Chatterbox voice on 8774. Every page speaks with
+    # this one voice until a page gets a speech service of its own.
+    selector: {app: avatar-test, model: voice-1070}
+
+# One entry per page. `bot` names an entry under `bots:` that runs the voice
+# adapter; the page talks to that bot as its owner, in the owner's private
+# conversation. DNS for `host` is made by hand: an unproxied A record to
+# 192.168.7.150.
+voicePages:
+  gwen:
+    enabled: true
+    bot: gwen
+    host: gwen-talk.ash4d.com
+
 # pipeline-mcp (darthzen/tapestry): Alice's tool server. Rendered when an
 # enabled bot has a skill that needs it.
 pipelineMcp:

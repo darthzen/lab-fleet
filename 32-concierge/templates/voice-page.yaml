@@ -1,0 +1,172 @@
+{{- /*
+The voice page (darthzen/voice-page): one light, no keyboard, for a bot that
+runs the voice adapter. One Deployment per entry under `voicePages:`.
+
+LAN only, like tapestry.ash4d.com: DNS is an unproxied A record to the shared
+Traefik VIP (192.168.7.150), reachable from outside over Tailscale, never on
+the tunnel. The lock is a passkey kept on the page's own volume; the bot's
+voice token stays in this pod and never reaches the browser.
+*/ -}}
+{{- range $name, $page := .Values.voicePages }}
+{{- $bot := index $.Values.bots $page.bot }}
+{{- if and $page.enabled $bot $bot.enabled }}
+{{- if not (has "voice" (splitList "," $bot.adapters)) }}
+{{- fail (printf "voicePages.%s: bot %q does not run the voice adapter" $name $page.bot) }}
+{{- end }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: voice-page-{{ $name }}-data
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: voice-page-{{ $name }}
+  annotations:
+    # The passkeys and the key that signs sessions. Losing it means every
+    # device registers again, and the first to open the page owns it.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: freezer
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: voice-page-{{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: voice-page-{{ $name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: voice-page-{{ $name }}
+  template:
+    metadata:
+      labels:
+        app: voice-page-{{ $name }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets:
+      - name: harbor-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: voice-page
+        image: {{ $.Values.voicePage.image }}
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: VOICE_PAGE_ORIGIN
+          value: https://{{ $page.host }}
+        - name: VOICE_PAGE_AGENT_NAME
+          value: {{ $bot.name | quote }}
+        - name: VOICE_PAGE_AGENT_URL
+          value: http://{{ $page.bot }}-voice:8090
+        - name: VOICE_PAGE_AGENT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: {{ $bot.secret }}
+              key: GWEN_VOICE_TOKEN
+        - name: VOICE_PAGE_STT_URL
+          value: http://voice-speech:8771
+        - name: VOICE_PAGE_TTS_URL
+          value: http://voice-speech:8774
+        - name: VOICE_PAGE_DATA_DIR
+          value: /data
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet: {path: /healthz, port: http}
+          periodSeconds: 5
+        livenessProbe:
+          httpGet: {path: /healthz, port: http}
+          periodSeconds: 30
+        resources:
+          requests: {cpu: 10m, memory: 48Mi}
+          limits: {cpu: 500m, memory: 192Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        volumeMounts:
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: voice-page-{{ $name }}-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: voice-page-{{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: voice-page-{{ $name }}
+spec:
+  selector:
+    app: voice-page-{{ $name }}
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: voice-page-{{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: voice-page-{{ $name }}
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-dns
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [{{ $page.host }}]
+      secretName: voice-page-{{ $name }}-tls
+  rules:
+    - host: {{ $page.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: voice-page-{{ $name }}
+                port:
+                  number: 8080
+{{- end }}
+{{- end }}
+{{- if .Values.voicePage.speech.enabled }}
+---
+# Speech to text (8771) and text to speech (8774) for the voice pages. Both
+# run in the bare pod avatar-voice-1070, started by hand and not in this
+# chart; this Service only gives them a name that survives a new pod IP.
+apiVersion: v1
+kind: Service
+metadata:
+  name: voice-speech
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    {{- toYaml .Values.voicePage.speech.selector | nindent 4 }}
+  ports:
+  - name: stt
+    port: 8771
+  - name: tts
+    port: 8774
+{{- end }}
