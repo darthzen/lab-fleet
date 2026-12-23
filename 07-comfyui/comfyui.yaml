@@ -1,3 +1,56 @@
+# ComfyUI on breetai (AMD Ryzen AI Max+ PRO 495, gfx1151), AMD's Halo image.
+# Moved off sdf1's V100s on 2026-12-22 (Rick). Fresh start: only output/ was
+# copied. Models and custom nodes are added when needed. The old tree is still
+# on sdf1 at /data/comfyui.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app: comfyui
+  name: comfyui-start
+  namespace: ai
+data:
+  start.sh: |
+    #!/usr/bin/env bash
+    # Replaces the image's /opt/comfyui/comfyui.sh, which expects root.
+    # Runs as 1024:1024. Everything that must persist is under /basedir.
+    set -euo pipefail
+    export HOME=/basedir/run/home PIP_CACHE_DIR=/basedir/run/pip-cache HF_HOME=/basedir/run/hf
+    mkdir -p "$HOME" /basedir/{custom_nodes,input,output,user}
+    mkdir -p /basedir/models/{checkpoints,loras,vae,diffusion_models,text_encoders,clip_vision,controlnet,upscale_models,embeddings}
+
+    # One venv per image, layered over the image's own (ROCm torch lives there).
+    V=/basedir/run/venv-$IMAGE_ID
+    if [ ! -f "$V/.ready" ]; then
+      rm -rf "$V"
+      python3.13 -m venv "$V"
+      "$CONTAINER_VENV/bin/python3" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])' \
+        > "$("$V/bin/python3" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/container_venv.pth"
+      touch "$V/.ready"
+    fi
+    export PATH="$V/bin:$PATH" VIRTUAL_ENV="$V"
+
+    # Never let a custom node replace ROCm torch with a CUDA build.
+    export PIP_CONSTRAINT=/basedir/run/constraints.txt
+    python3 -c 'from importlib.metadata import version as v; [print(f"{p}=={v(p)}") for p in ("torch","torchvision","torchaudio")]' > "$PIP_CONSTRAINT"
+
+    # Custom node requirements, once per change. A failure is logged and that
+    # node may not load; ComfyUI still starts.
+    for req in /basedir/custom_nodes/*/requirements.txt; do
+      [ -f "$req" ] || continue
+      node=$(basename "$(dirname "$req")")
+      sum=$(sha256sum "$req" | cut -d' ' -f1)
+      [ "$(cat "$V/.req-$node" 2>/dev/null)" = "$sum" ] && continue
+      # NVIDIA-only packages and torch are dropped; onnxruntime runs on CPU.
+      sed -E -e 's/^onnxruntime-gpu.*/onnxruntime/' -e 's/^opencv-python([^-].*)?$/opencv-python-headless/' \
+        -e '/^(torch|torchvision|torchaudio|xformers|bitsandbytes)([^-_a-zA-Z0-9].*)?$/d' "$req" > /tmp/req.txt
+      if pip install -r /tmp/req.txt; then echo "$sum" > "$V/.req-$node"
+      else echo "WARNING: requirements for $node failed to install" >&2; fi
+    done
+
+    exec python3 "$COMFYUI_PATH/main.py" --listen 0.0.0.0 --base-directory /basedir \
+      --database-url sqlite:////basedir/user/comfyui.db
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -6,20 +59,8 @@ metadata:
   name: comfyui
   namespace: ai
 spec:
-  # Running as of 2026-08-28. Previously held at 0 because ollama pinned this
-  # same V100 with OLLAMA_KEEP_ALIVE=-1; that is now 5m (04-ollama/values.yaml),
-  # so ollama releases the card when idle and the two take turns. First ollama
-  # call after an idle gap pays a ~29 GiB reload.
-  # For the SRV restoration runs ollama goes to 0 instead of taking turns: a
-  # multi-day upscale cannot survive a background MCP call paging 29 GiB onto
-  # a card mid-batch. Use the sdf1-toggle skill on `ai` to park and restore it.
-  # PARKED at 0 on 2026-09-20: 26-llama-server holds both V100s for
-  # Qwen3.8-Flash-Next, and this pod was also the node's largest RAM consumer
-  # (31 GB RSS idle) — that RAM now backs the CPU-side experts. comfyui-
-  # filebrowser below stays at 1; it is a file UI over the hostPath, no GPU.
-  # Alice owns this number at run time (WP-02, through pipeline-mcp). The value
-  # in git is the count on first install only; diff.comparePatches in
-  # fleet.yaml tells Fleet to ignore /spec/replicas.
+  # Count on first install only. Alice owns it at run time (WP-02, through
+  # pipeline-mcp); diff.comparePatches in fleet.yaml ignores /spec/replicas.
   replicas: 0
   selector:
     matchLabels:
@@ -31,269 +72,65 @@ spec:
       labels:
         app: comfyui
     spec:
-      # Pinned custom nodes and model files (WP-07 trial 2, 2026-12-02): the
-      # comfyui-addons ConfigMap below lists every node repo at a commit and
-      # every model file at an sha256; this init container makes the hostPath
-      # match before ComfyUI starts. Idempotent: a verified file is recorded in
-      # /data/comfyui/run/.addons and is not re-hashed while its size and mtime
-      # hold. Fails hard on a download or sha256 mismatch so a bad file never
-      # reaches ComfyUI; CrashLoop backoff retries a network failure.
-      # No Python deps are installed here: everything the two nodes import
-      # (insightface, onnxruntime, onnxruntime-gpu) is already in the venv for
-      # ComfyUI_PuLID_Flux_ll, and the torch constraints stay as they are.
-      initContainers:
-      - name: addons
-        # Same SUSE BCI base as pipeline-mcp's model_install Job, by digest.
-        image: registry.suse.com/bci/bci-base:16.0@sha256:e38d5d697377ab01a348c64a2a9e324d2f64e65fda31fa1a2db54bc99c6ff03c
-        command: ['/usr/bin/bash', '/etc/comfyui-addons/install.sh', '/etc/comfyui-addons/addons.txt']
-        securityContext:
-          allowPrivilegeEscalation: false
-          capabilities:
-            drop: ['ALL']
-        resources:
-          requests:
-            cpu: 100m
-            memory: 64Mi
-          limits:
-            memory: 256Mi
-        volumeMounts:
-        - mountPath: /basedir
-          name: data
-        - mountPath: /etc/comfyui-addons
-          name: addons
-          readOnly: true
+      nodeSelector:
+        kubernetes.io/hostname: breetai
+      tolerations:
+      - key: lab.ash4d.com/dedicated
+        operator: Equal
+        value: breetai
+        effect: NoSchedule
+      enableServiceLinks: false
       containers:
-      # Env order below matches the live pod spec so a diff against the cluster
-      # stays readable.
-      - env:
-        # GPU pin: BOTH Tesla V100 32GB cards. The GTX 1070 is deliberately not
-        # here -- it is 8GB and emby holds it for transcode (05-emby).
-        #   GPU-a69c6398 = 0B:00.0, x8   -> SeedVR2 DiT   (cuda:0)
-        #   GPU-08639f1d = 0C:00.0, x8   -> SeedVR2 VAE   (cuda:1)
-        # Two cards, not one, since 2026-09-01: splitting DiT and VAE across
-        # them frees enough VRAM to decode 1440x1080 untiled, which is what
-        # removes the tile seams from the SRV Austin City Limits restoration.
-        # Order here sets the cuda:N indices the workflow refers to -- do not
-        # reorder these UUIDs without editing the workflow's device widgets.
-        # Declared here because ollama's chart pins the same UUIDs
-        # (04-ollama/values.yaml); the two take turns on the cards.
-        - name: NVIDIA_VISIBLE_DEVICES
-          value: GPU-a69c6398-0353-3234-9f35-af0e02865f33,GPU-08639f1d-0f02-83a5-359b-923f24116259
-        - name: COMFY_CMDLINE_EXTRA
-          value: --listen 0.0.0.0
-        - name: BASE_DIRECTORY
-          value: /basedir
-        - name: SECURITY_LEVEL
-          value: normal
-        - name: USE_UV
-          value: 'true'
-        - name: NVIDIA_DRIVER_CAPABILITIES
-          value: compute,utility
-        - name: WANTED_UID
-          value: '1024'
-        - name: WANTED_GID
-          value: '1024'
-        # Torch pin, second layer (see the image comment below). The image's
-        # init already installs torch==2.6.0 from the cu124 index for this
-        # build base, but a custom node's requirements or a ComfyUI-Manager
-        # install could still pull a newer torch. These make uv and pip refuse
-        # any resolution that moves torch/torchvision/torchaudio.
-        - name: UV_CONSTRAINT
-          value: /etc/comfyui-pin/constraints.txt
-        - name: PIP_CONSTRAINT
-          value: /etc/comfyui-pin/constraints.txt
-        # PINNED BY DIGEST (2026-12-02) so a rebuild of the -latest tag cannot
-        # swap in a torch without sm_70. Both cards are Tesla V100 (Volta,
-        # sm_70); PyTorch 2.15 dropped sm_70 entirely, and cu128+ builds from
-        # 2.11 on lack it too.
-        # This digest is the image the node cached and last ran (Nov 2026 SRV
-        # runs, known-good on both V100s); it is also Docker Hub's current
-        # digest for the tag (build 20251228, pushed 2025-12-28).
-        # Torch is NOT baked into the image: the init script installs it into
-        # the venv on the hostPath (/data/comfyui/run/venv) at start, pinned to
-        # torch==2.6.0 / cu124 for the ubuntu22_cuda12.4.1 build base. Installed
-        # as of this pin: torch 2.6.0+cu124, arch list sm_50..sm_90 incl. sm_70.
-        # Verify sm_70 without a GPU (filebrowser pod mounts the hostPath):
-        #   kubectl -n ai exec deploy/comfyui-filebrowser -- grep -aoE \
-        #     'sm_[0-9]+( sm_[0-9]+)+' \
-        #     /srv/run/venv/lib/python3.10/site-packages/torch/lib/libtorch_python.so
-        #   (that string is what torch.cuda.get_arch_list() returns; it must
-        #   contain sm_70). With the pod up:
-        #   python3 -c 'import torch; print(torch.cuda.get_arch_list())'
-        # Bumping the digest or the tag: re-run that check after first start.
-        image: mmartial/comfyui-nvidia-docker:ubuntu22_cuda12.4.1-latest@sha256:cb51ce37aa7e44c60bef241f828aac9c795c025821f618688e7f0054f649bf69
+      - name: comfyui
+        # AMD Halo image, ComfyUI v0.34.2, torch 2.13.0+rocm10.0.0 (2026-09-09).
+        # When bumping the digest, change IMAGE_ID too: it names the venv.
+        image: oci-registry.ryai.dev/ryai-comfyui@sha256:7585df1044ee747a2dc5a60be02da65571e3cad42f82438d875ec6ddcc93e187
         imagePullPolicy: IfNotPresent
-        name: comfyui
+        command: ['/usr/bin/env', 'bash', '/etc/comfyui-start/start.sh']
+        env:
+        - name: IMAGE_ID
+          value: 7585df1044ee
         ports:
         - containerPort: 8188
           name: 8188tcp
-        # No nvidia.com/gpu request on purpose. The device plugin REWRITES
-        # NVIDIA_VISIBLE_DEVICES whenever it allocates, so asking it for cards
-        # silently discarded the UUID pin above -- on 2026-09-01 this pod asked
-        # for 1 GPU and was handed GPU-08639f1d, the one card the env said not
-        # to use. Leaving the request off lets the nvidia runtime honour the
-        # UUIDs verbatim. Same pattern as ollama (04-ollama) and emby (05-emby);
-        # single-node cluster, so the scheduler accounting bought nothing.
+        readinessProbe:
+          httpGet:
+            path: /system_stats
+            port: 8188
+          periodSeconds: 10
+          timeoutSeconds: 5
+        # /dev/kfd and /dev/dri need privileged without an AMD device plugin.
+        # The process itself runs as 1024, not root.
+        securityContext:
+          privileged: true
         volumeMounts:
-        # The volume root IS basedir — models/custom_nodes/input/output/user/
-        # temp sit at the top of /data/comfyui. The old nested basedir/ layer
-        # was flattened away on 2026-08-28 when the directory moved off Longhorn
-        # and got its real name; /data/comfyui/basedir/models said nothing that
-        # /data/comfyui/models does not.
-        # run = venv + ComfyUI + HF cache. Still a subPath, still has to live on
-        # the same persistent volume or every custom-node install dies with the
-        # pod.
         - mountPath: /basedir
           name: data
-        - mountPath: /comfy/mnt
-          name: data
-          subPath: run
-        - mountPath: /etc/comfyui-pin
-          name: torch-pin
+        - mountPath: /etc/comfyui-start
+          name: start
           readOnly: true
-      runtimeClassName: nvidia
+        - mountPath: /dev/shm
+          name: shm
       securityContext:
-        fsGroup: 1024
-        runAsGroup: 1024
         runAsUser: 1024
+        runAsGroup: 1024
+        # breetai's render (992, /dev/kfd and renderD128) and video (44)
         supplementalGroups:
+        - 992
         - 44
-        - 109
       volumes:
-      # hostPath on the /data btrfs pool (6.9 TB, 7 devices), NOT Longhorn.
-      # Moved off the 150Gi longhorn PVC on 2026-08-28: that volume lived on
-      # default-disk (/var/lib/longhorn on the root fs) and held 129 GB of
-      # models, which was 78% of default-disk's scheduled capacity on its own.
-      # Longhorn replication buys nothing for model weights that are all
-      # re-downloadable, and cost real headroom on the disk everything else
-      # shares. Single-node cluster, so hostPath needs no nodeSelector --
-      # same pattern as emby (/data/stream) and resilio (/data/resilio).
+      # Local btrfs subvolume on breetai's NVMe, not Longhorn.
       - name: data
         hostPath:
           path: /data/comfyui
           type: Directory
-      - name: torch-pin
+      - name: start
         configMap:
-          name: comfyui-torch-pin
-      - name: addons
-        configMap:
-          name: comfyui-addons
----
-# Custom nodes and model files the addons init container keeps in place.
-# Node repos are pinned to a commit (GitHub tarball, no git needed); model
-# URLs are pinned to a Hugging Face repo commit and every file to an sha256.
-# Sources of the sha256s:
-#   InstantX/InstantID, h94/IP-Adapter, h94/IP-Adapter-FaceID: the LFS oid
-#     Hugging Face publishes. The two InstantID files and antelopev2 were
-#     already on the hostPath (2025-07-25) and hash to these values.
-#   antelopev2 (DIAMONIK7777/antelopev2 mirror) and buffalo_l
-#     (public-data/insightface mirror): insightface publishes no checksums. The
-#     buffalo_l hashes match the onnx files in deepinsight/insightface release
-#     v0.7 buffalo_l.zip (zip sha256 80ffe37d...b0ca2f); antelopev2 matches the
-#     copies already on the node.
-# To add a file: append a line, commit; the next comfyui start installs it.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  labels:
-    app: comfyui
-  name: comfyui-addons
-  namespace: ai
-data:
-  addons.txt: |
-    # node  <dir under custom_nodes>  <github owner/repo>  <commit>
-    node  ComfyUI_InstantID      cubiq/ComfyUI_InstantID      72495e806bc2ab9c41581e15ccaa1bcf83c477e8
-    node  ComfyUI_IPAdapter_plus cubiq/ComfyUI_IPAdapter_plus a0f451a5113cf9becb0847b92884cb10cbdec0ef
-    # model <path under models>  <sha256>  <url>
-    # InstantID (SDXL): IdentityNet ControlNet + image projection adapter
-    model controlnet/diffusion_pytorch_model.safetensors c8127be9f174101ebdafee9964d856b49b634435cf6daa396d3f593cf0bbbb05 https://huggingface.co/InstantX/InstantID/resolve/57b32dfee076092ad2930c71fd6d439c2c3b1820/ControlNetModel/diffusion_pytorch_model.safetensors
-    model instantid/ip-adapter.bin 02b3618e36d803784166660520098089a81388e61a93ef8002aa79a5b1c546e1 https://huggingface.co/InstantX/InstantID/resolve/57b32dfee076092ad2930c71fd6d439c2c3b1820/ip-adapter.bin
-    # IP-Adapter FaceID PlusV2 (SDXL): adapter, its LoRA, and the ViT-H image encoder
-    model ipadapter/ip-adapter-faceid-plusv2_sdxl.bin c6945d82b543700cc3ccbb98d363b837e9c596281607857c74b713a876daf5fb https://huggingface.co/h94/IP-Adapter-FaceID/resolve/43907e6f44d079bf1a9102d9a6e56aef7a219bae/ip-adapter-faceid-plusv2_sdxl.bin
-    model loras/ip-adapter-faceid-plusv2_sdxl_lora.safetensors f24b4bb2dad6638a09c00f151cde84991baf374409385bcbab53c1871a30cb7b https://huggingface.co/h94/IP-Adapter-FaceID/resolve/43907e6f44d079bf1a9102d9a6e56aef7a219bae/ip-adapter-faceid-plusv2_sdxl_lora.safetensors
-    model clip_vision/CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors 6ca9667da1ca9e0b0f75e46bb030f7e011f44f86cbfb8d5a36590fcd7507b030 https://huggingface.co/h94/IP-Adapter/resolve/018e402774aeeddd60609b4ecdb7e298259dc729/models/image_encoder/model.safetensors
-    # insightface antelopev2 (InstantID) and buffalo_l (FaceID)
-    model insightface/models/antelopev2/1k3d68.onnx df5c06b8a0c12e422b2ed8947b8869faa4105387f199c477af038aa01f9a45cc https://huggingface.co/DIAMONIK7777/antelopev2/resolve/ba0c3e10f4548361eb9a63265d87ce1140ab5a05/1k3d68.onnx
-    model insightface/models/antelopev2/2d106det.onnx f001b856447c413801ef5c42091ed0cd516fcd21f2d6b79635b1e733a7109dbf https://huggingface.co/DIAMONIK7777/antelopev2/resolve/ba0c3e10f4548361eb9a63265d87ce1140ab5a05/2d106det.onnx
-    model insightface/models/antelopev2/genderage.onnx 4fde69b1c810857b88c64a335084f1c3fe8f01246c9a191b48c7bb756d6652fb https://huggingface.co/DIAMONIK7777/antelopev2/resolve/ba0c3e10f4548361eb9a63265d87ce1140ab5a05/genderage.onnx
-    model insightface/models/antelopev2/glintr100.onnx 4ab1d6435d639628a6f3e5008dd4f929edf4c4124b1a7169e1048f9fef534cdf https://huggingface.co/DIAMONIK7777/antelopev2/resolve/ba0c3e10f4548361eb9a63265d87ce1140ab5a05/glintr100.onnx
-    model insightface/models/antelopev2/scrfd_10g_bnkps.onnx 5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91 https://huggingface.co/DIAMONIK7777/antelopev2/resolve/ba0c3e10f4548361eb9a63265d87ce1140ab5a05/scrfd_10g_bnkps.onnx
-    model insightface/models/buffalo_l/1k3d68.onnx df5c06b8a0c12e422b2ed8947b8869faa4105387f199c477af038aa01f9a45cc https://huggingface.co/public-data/insightface/resolve/33c1063c49c785b7652d3fd529f86fa4f149392b/models/buffalo_l/1k3d68.onnx
-    model insightface/models/buffalo_l/2d106det.onnx f001b856447c413801ef5c42091ed0cd516fcd21f2d6b79635b1e733a7109dbf https://huggingface.co/public-data/insightface/resolve/33c1063c49c785b7652d3fd529f86fa4f149392b/models/buffalo_l/2d106det.onnx
-    model insightface/models/buffalo_l/det_10g.onnx 5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91 https://huggingface.co/public-data/insightface/resolve/33c1063c49c785b7652d3fd529f86fa4f149392b/models/buffalo_l/det_10g.onnx
-    model insightface/models/buffalo_l/genderage.onnx 4fde69b1c810857b88c64a335084f1c3fe8f01246c9a191b48c7bb756d6652fb https://huggingface.co/public-data/insightface/resolve/33c1063c49c785b7652d3fd529f86fa4f149392b/models/buffalo_l/genderage.onnx
-    model insightface/models/buffalo_l/w600k_r50.onnx 4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43 https://huggingface.co/public-data/insightface/resolve/33c1063c49c785b7652d3fd529f86fa4f149392b/models/buffalo_l/w600k_r50.onnx
-  install.sh: |
-    #!/usr/bin/bash
-    # Usage: install.sh <addons.txt>. Runs as 1024:1024 against /basedir.
-    set -euo pipefail
-    BASE=/basedir
-    STATE=$BASE/run/.addons
-    rm -rf "$STATE/tmp"
-    mkdir -p "$STATE/nodes" "$STATE/models" "$STATE/tmp"
-    curl_() { curl -fL --retry 3 --retry-delay 5 --speed-limit 1024 --speed-time 120 -sS "$@"; }
-
-    node() { # name repo commit
-      local name=$1 repo=$2 commit=$3 dest=$BASE/custom_nodes/$1 st=$STATE/nodes/$1
-      if [ -d "$dest" ] && [ "$(cat "$st" 2>/dev/null)" = "$commit" ]; then
-        echo "node  $name @ ${commit:0:12}: present"; return
-      fi
-      local tmp; tmp=$(mktemp -d -p "$STATE/tmp" "node.XXXXXX")
-      curl_ "https://codeload.github.com/$repo/tar.gz/$commit" | tar -xzf - -C "$tmp" --strip-components=1
-      if [ -e "$dest" ]; then mv "$dest" "$tmp.old"; fi
-      mv "$tmp" "$dest"
-      rm -rf "$tmp.old"
-      echo "$commit" > "$st"
-      echo "node  $name @ ${commit:0:12}: installed from $repo"
-    }
-
-    model() { # rel sha256 url
-      local rel=$1 sha=$2 url=$3 dest=$BASE/models/$1 st=$STATE/models/${1//\//__}
-      if [ -f "$dest" ]; then
-        local sig; sig="$sha $(stat -c '%s %Y' "$dest")"
-        if [ "$(cat "$st" 2>/dev/null)" = "$sig" ]; then echo "model $rel: present"; return; fi
-        local have; have=$(sha256sum "$dest" | cut -d' ' -f1)
-        if [ "$have" = "$sha" ]; then echo "$sig" > "$st"; echo "model $rel: sha256 ok (existing file)"; return; fi
-        echo "model $rel: sha256 $have is not the pinned $sha; downloading again"
-      fi
-      mkdir -p "$(dirname "$dest")"
-      local tmp; tmp=$(mktemp -p "$STATE/tmp" "model.XXXXXX")
-      curl_ -o "$tmp" "$url"
-      local got; got=$(sha256sum "$tmp" | cut -d' ' -f1)
-      if [ "$got" != "$sha" ]; then
-        rm -f "$tmp"; echo "model $rel: sha256 mismatch, expected $sha, got $got" >&2; return 1
-      fi
-      chmod 0644 "$tmp"
-      mv -f "$tmp" "$dest"
-      echo "$sha $(stat -c '%s %Y' "$dest")" > "$st"
-      echo "model $rel: installed, sha256 ok"
-    }
-
-    while read -r kind a b c; do
-      case "$kind" in
-        ''|'#'*) ;;
-        node) node "$a" "$b" "$c" ;;
-        model) model "$a" "$b" "$c" ;;
-        *) echo "unknown line kind: $kind" >&2; exit 1 ;;
-      esac
-    done < "$1"
-    rm -rf "$STATE/tmp"
-    echo "addons: all pinned nodes and models in place"
----
-# Constraints file for UV_CONSTRAINT / PIP_CONSTRAINT above. torch 2.6.0
-# includes sm_70; the bare versions match the installed +cu124 local builds.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  labels:
-    app: comfyui
-  name: comfyui-torch-pin
-  namespace: ai
-data:
-  constraints.txt: |
-    torch==2.6.0
-    torchvision==0.21.0
-    torchaudio==2.6.0
+          name: comfyui-start
+      - name: shm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 8Gi
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -341,7 +178,8 @@ spec:
         runAsGroup: 1024
         runAsUser: 1024
       volumes:
-      # Same hostPath as the comfyui Deployment above.
+      # sdf1's OLD tree. Parked at 0; move it to breetai once Longhorn runs
+      # there (fb-config is a Longhorn PVC).
       - name: comfyui-data
         hostPath:
           path: /data/comfyui
