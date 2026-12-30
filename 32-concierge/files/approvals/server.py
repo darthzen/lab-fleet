@@ -45,6 +45,9 @@ def write():
     os.replace(tmp, DB)
 def prompt(project, item, style, book, note):
     """The picture is asked for from the book's own description, never by name."""
+    if item == "_style":
+        scene = next(p for p in json.load(open(f"{SITE}/data/projects.json", encoding="utf-8")) if p["id"] == project)["scene"]
+        return f"Create one finished book illustration.\n\nART STYLE, MOST IMPORTANT: {json.load(open(f'{SITE}/prompts/styles.json', encoding='utf-8'))[style]}\n\nSCENE: {scene}\n\nIf the style limits colour or detail, the style wins. No text, lettering, signature or seal.", "3:2"
     it = next(x for x in json.load(open(f"{SITE}/data/{project}.json", encoding="utf-8")) if x["id"] == item)
     st = json.load(open(f"{SITE}/prompts/styles.json", encoding="utf-8"))[style]; own = json.load(open(f"{SITE}/prompts/locked.json", encoding="utf-8")).get(project, {}).get(style)
     if it["type"] == "character":
