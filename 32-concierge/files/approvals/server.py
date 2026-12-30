@@ -137,7 +137,7 @@ class H(BaseHTTPRequestHandler):
             with LOCK:
                 MADE[:] = [t for t in MADE if t > now - 86400]
                 if STORE["requests"].get(k, {}).get("status") == "drawing": return self.send(409, "That one is already being drawn.")
-                if len(MADE) >= DAILY: return self.send(429, f"{DAILY} pictures have been drawn in the last day, which is the limit set for this page.")
+                if DAILY and len(MADE) >= DAILY: return self.send(429, f"{DAILY} pictures have been drawn in the last day, which is the limit set for this page.")
                 MADE.append(now); STORE["requests"][k] = {"project": project, "style": style, "item": item, "status": "drawing", "at": now}; write()
             threading.Thread(target=render, args=(k, project, item, style, book, text, ar), daemon=True).start()
             return self.js({"ok": 1}, 202)

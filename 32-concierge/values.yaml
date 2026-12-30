@@ -314,8 +314,8 @@ workspaceMcp:
 approvals:
   enabled: true
   image: registry.suse.com/bci/python:3.13
-  # Off at Rick's request, 2026-12-30: a short-lived test page. true = PIN again.
-  requirePin: false
+  # PIN sign-in. Keep it on while renderDailyMax is 0.
+  requirePin: true
   # Pictures the Draw button may make in any 24 hours, for everyone together.
-  # The page is open to the internet and draws on a shared work key.
-  renderDailyMax: 150
+  # 0 = no limit (Rick, 2026-12-30, with the PIN back on).
+  renderDailyMax: 0
