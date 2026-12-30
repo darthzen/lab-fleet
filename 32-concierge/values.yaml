@@ -309,3 +309,8 @@ workspaceMcp:
   # Its OAuth token PV from namespace buzz (freezer, Retain), rebound at the
   # move, so no new Google consent.
   volumeName: pvc-9e9b4a64-0460-49a2-aaf9-26fdf54c2cf8
+
+# Tapestry approvals page (templates/approvals.yaml has the how and why).
+approvals:
+  enabled: true
+  image: registry.suse.com/bci/python:3.13
