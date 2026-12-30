@@ -314,3 +314,5 @@ workspaceMcp:
 approvals:
   enabled: true
   image: registry.suse.com/bci/python:3.13
+  # Off at Rick's request, 2026-12-30: a short-lived test page. true = PIN again.
+  requirePin: false

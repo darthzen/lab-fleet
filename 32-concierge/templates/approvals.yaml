@@ -81,9 +81,11 @@ spec:
         imagePullPolicy: IfNotPresent
         command: ["python3", "-B", "/app/server.py"]
         env:
+        {{- if .Values.approvals.requirePin }}
         - name: APPROVALS_PIN
           valueFrom:
             secretKeyRef: {name: tapestry-approvals, key: pin}
+        {{- end }}
         - name: APPROVALS_KEY
           valueFrom:
             secretKeyRef: {name: tapestry-approvals, key: session_key}
