@@ -5,7 +5,6 @@
     kubectl apply -f github-mcp-server.yaml
     kubectl create secret generic fossa-mcp-token -n ai --from-literal=token=<FOSSA-TOKEN>  # see .example file
     kubectl apply -f fossa-mcp.yaml                 # needs the image imported first, below
-    kubectl apply -f docs-rag/docs-rag-mcp.yaml     # see docs-rag/README.md
     kubectl apply -f mcpo.yaml
 
 mcpo bridges MCP servers into Open WebUI as OpenAPI tools. Config points at the

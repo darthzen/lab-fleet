@@ -75,18 +75,17 @@ flowchart TD
 
 ## Components
 
+> Removed 2026-12-30 with the two V100s: 04 Ollama, 05 Open WebUI, 06 Milvus,
+> 07 ComfyUI, 08 doc indexers, 21 Unsloth Studio, 26 llama-server. The diagram
+> above still shows them. The bots use OpenRouter.
+
 | Step | Component | Chart / Source | Version |
 |---|---|---|---|
 | 00 | Host prep (NVIDIA G06, CDI, k3s) | zypper / get.k3s.io | k3s v1.35.5+k3s1 |
 | 01 | MetalLB + Traefik | metallb/metallb; k3s-bundled traefik | 0.16.1 / 39.0.7 (v3.6.12) |
 | 02 | Longhorn | longhorn/longhorn | 1.12.0 |
 | 03 | GPU (RuntimeClass, device plugin, DCGM) | nvdp/nvidia-device-plugin | 0.19.2 / dcgm 4.8.2 |
-| 04 | Ollama (+ metrics/proxy exporter) — scaled to 0 while 26 runs | otwld ollama-helm | chart 1.75.0 (app 0.32.14-rc0) |
-| 05 | Open WebUI | open-webui/open-webui | chart 14.8.0 (app 0.9.6) |
-| 06 | Milvus (+ Attu UI) | zilliztech/milvus | chart 5.0.22 (app 2.6.18) |
-| 07 | ComfyUI (+ filebrowser) — scaled to 0 | mmartial/comfyui-nvidia-docker | ubuntu22_cuda12.4.1-latest |
-| 08 | Doc indexers (k8s, SUSE, Logic Pro) | local image + ConfigMap scripts | v2 |
-| 09 | MCP layer (mcpo, k8s/github MCP, docs-rag MCP, fossa-mcp, ollama-code, jev-mcp) | manifests + in-repo source | jev-mcp 0.1.2 (Harbor) |
+| 09 | MCP layer (mcpo, k8s/github MCP, fossa-mcp, jev-mcp, oracle) | manifests + in-repo source | jev-mcp 0.1.2 (Harbor) |
 | 10 | Hermes agent (Slack AI agent) | nousresearch/hermes-agent | latest |
 | 11 | Emby media server (GPU transcode) | emby/embyserver | latest |
 | 13 | Resilio Sync (P2P file sync) | resilio/sync | latest |
@@ -94,11 +93,9 @@ flowchart TD
 | 15 | cert-manager + `letsencrypt-dns` ClusterIssuer | jetstack/cert-manager | v1.20.2 |
 | 16 | ash4d.com origin (nginx placeholder) | raw manifests | nginx-unprivileged:alpine |
 | 17 | Buzz relay (+ standalone Silo/MinIO) | oci://ghcr.io/block/buzz/charts/buzz | 0.1.11 (image main@0e6037c) |
-| 21 | Unsloth Studio (fine-tuning GUI) — scaled to 0 | unsloth/unsloth | 2026.5.9 (studio v0.1.43-beta) |
 | 23 | Cloudflare tunnel (cloudflared) | raw manifests | cloudflare/cloudflared:2026.7.3 |
 | 24 | OpenAI tunnel-client → mempalace MCP | raw manifests | tunnel-client v0.0.11 |
 | 25 | Firecrawl self-hosted crawl/scrape API | raw manifests (upstream k8s example, adapted) | 2.11.227 |
-| 26 | llama.cpp server — Qwen3.8-27B-Uncensored Q8_0 + MTP on both V100s (Flash-Next parked on disk) | ghcr.io/ggml-org/llama.cpp server-cuda | b11058 (CUDA 12.8.1) |
 | 27 | SearXNG metasearch — search backend for Hermes and Firecrawl (LAN-only) | docker.io/searxng/searxng | 2026.10.28-c360868e5 |
 | 28 | KubeVirt — virtual machines as pods (first user: Gwen's sandbox VM) | raw manifests (upstream release assets, vendored) | v1.10.0 |
 | 29 | CDI (Containerized Data Importer) — imports OS images onto PVCs for KubeVirt | raw manifests (upstream release assets, vendored) | v1.66.1 |
