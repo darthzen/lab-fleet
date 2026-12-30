@@ -9,17 +9,18 @@ KEY = os.environ["APPROVALS_KEY"].encode()
 if len(KEY) < 32: raise SystemExit("APPROVALS_KEY (32+ chars) is required")
 OR_KEY = os.environ.get("OPENROUTER_API_KEY", "").strip(); MODEL = os.environ.get("RENDER_MODEL", "google/gemini-nano-banana-3"); DAILY = int(os.environ.get("RENDER_DAILY_MAX", "150"))
 TOKEN = hmac.new(KEY, b"session:" + PIN.encode(), hashlib.sha256).hexdigest()
-COLL = ("state", "decisions", "pics", "requests"); LOCK = threading.Lock(); FAILS = {}
+COLL = ("state", "decisions", "pics", "requests", "scenes"); LOCK = threading.Lock(); FAILS = {}
 MIME = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".json": "application/json"}
 os.makedirs(UP, exist_ok=True)
 try: STORE = json.load(open(DB))
 except FileNotFoundError: STORE = {"rev": 1, **{c: {} for c in COLL}}
+for c in COLL: STORE.setdefault(c, {})
 for v in STORE["requests"].values():
     if v.get("status") == "drawing": v.update(status="failed", error="The page restarted while this was being drawn. Try again.")
 HEAD = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body>'
 # Gives the page the same small storage interface it uses on claude.ai, backed by this server.
 SHIM = """<script>window.TAPESTRY_HOSTED=true;{
-const C=['state','decisions','pics','requests'],L={};let last=null,rev=0,t;
+const C=['state','decisions','pics','requests','scenes'],L={};let last=null,rev=0,t;
 const j=async(m,u,b)=>{const r=await fetch(u,{method:m,headers:{'content-type':'application/json'},body:b&&JSON.stringify(b)});if(r.status===401)location.reload();if(!r.ok)throw{code:'unavailable',message:await r.text()};return r.json()};
 const emit=()=>C.forEach(c=>L[c]?.({docs:Object.entries(last[c]).map(([id,d])=>({id,data:()=>d})),metadata:{fromCache:false}}));
 const pull=async()=>{clearTimeout(t);try{const r=await j('GET','/api/all?rev='+rev);if(r.state){last=r;rev=r.rev;emit()}}catch{}t=setTimeout(pull,document.hidden?30000:5000)};
@@ -43,8 +44,51 @@ def write():
     STORE["rev"] += 1; tmp = DB + ".tmp"
     with open(tmp, "w") as f: json.dump(STORE, f); f.flush(); os.fsync(f.fileno())
     os.replace(tmp, DB)
+CACHE = {}
+def data(path):
+    f = f"{SITE}/{path}"; t = os.path.getmtime(f)
+    if CACHE.get(f, (0,))[0] != t: CACHE[f] = (t, json.load(open(f, encoding="utf-8")))
+    return CACHE[f][1]
+def picture(project, style, it, book):
+    """The approved picture of this thing in this style, else its newest, best from the same book."""
+    d = STORE["decisions"].get(f"{project}~{style}~{it['id']}", {}); ref = d.get("picture") if d.get("status") == "approved" else None
+    if not ref:
+        P = sorted((p for p in STORE["pics"].values() if p["project"] == project and p["style"] == style and p["item"] == it["id"]), key=lambda p: (str(p.get("book")) == str(book), p["at"]))
+        ref = P[-1]["asset"] if P else ((it.get("art") or {}).get(style) or [None])[0]
+    if not ref: return None
+    if re.fullmatch(r"[0-9a-f]{32}", ref): f = next((f"{UP}/{ref}{e}" for e in (".png", ".jpg", ".webp") if os.path.exists(f"{UP}/{ref}{e}")), None)
+    else: f = os.path.realpath(f"{SITE}/{ref}"); f = f if f.startswith(SITE + os.sep) and os.path.exists(f) else None
+    return f
+ORDER = ("age", "height", "build", "face", "hair", "eyes", "marks", "clothing", "condition", "other", "accessories")
+def moment(project, item, style, note):
+    """One picture of a moment: its people, place and things come from the pictures already made of them."""
+    items = {x["id"]: x for x in data(f"data/{project}.json")}; full = {x["id"]: x for x in data(f"prompts/{project}-scenes.json")}
+    base = full.get(item, {}); s = {**base, **STORE["scenes"].get(f"{project}~{item}", {})}; book = str(s.get("book") or "")
+    if not str(s.get("moment") or "").strip(): raise ValueError("nothing described")
+    refs = []; lines = []; young = False
+    def ref(it, what):
+        f = picture(project, style, it, book) if len(refs) < 8 else None
+        if f: refs.append(f); return f"Reference image {len(refs)} shows {what} {it['name']}."
+        return f"There is no reference image of {what} {it['name']}."
+    for c in list(s.get("cast") or [])[:6]:
+        it = items.get(c); here = (base.get("looks") or {}).get(c)
+        if not it and not here: continue
+        name = it["name"] if it else here["name"]; young |= ((it or {}).get("age") or (here or {}).get("age")) != "adult"
+        if here: look = [t for k in ORDER for t in (here["look"].get(k) or [])[:6 if k == "accessories" else 5]]
+        else: b = it["books"].get(book) or next(iter(it["books"].values())); look = [l["text"] for l in b["looks"][:16]]
+        lines.append((ref(it, "the character") if it else f"There is no reference image of {name}.") + " Keep the same face, hair, build and age as the reference where there is one. In this moment: " + "; ".join(look)[:1500])
+    L = items.get(s.get("location") or "")
+    if L: lines.append(ref(L, "the place") + " " + L["look"][:500])
+    for o in list(s.get("objects") or [])[:4]:
+        if o in items: lines.append(ref(items[o], "the object") + " " + items[o]["look"][:400])
+    own = data("prompts/locked.json").get(project, {}).get(style) or data("prompts/styles.json")[style]
+    t = f"Create one finished book illustration of a single moment in a story.\n\nART STYLE: {own}\n\nTHE MOMENT: {s['moment']}" + (f"\nAlso visible: {s['extras']}" if s.get("extras") else "") + "\n\nWHO AND WHAT IS IN IT:\n- " + "\n- ".join(lines or ["only what the moment describes"])
+    t += "\n\nThe reference images show how people, places and things look. Do not copy their poses, plain backgrounds or framing: compose a new, dynamic scene with everyone acting as described, sharing one light and one space. Where a reference and the description of this moment differ in clothing or condition, follow the description. Draw each named person once."
+    if young: t += " Some of these may be young people: draw them at the age described, fully dressed in ordinary covering clothes, with no glamour styling."
+    return t + " Show danger without gore." + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal. Landscape 3:2.", "3:2", refs
 def prompt(project, item, style, book, note):
     """The picture is asked for from the book's own description, never by name."""
+    if item.startswith(("sc-", "my-")): return moment(project, item, style, note)
     if item == "_style":
         scene = next(p for p in json.load(open(f"{SITE}/data/projects.json", encoding="utf-8")) if p["id"] == project)["scene"]
         return f"Create one finished book illustration.\n\nART STYLE, MOST IMPORTANT: {json.load(open(f'{SITE}/prompts/styles.json', encoding='utf-8'))[style]}\n\nSCENE: {scene}\n\nIf the style limits colour or detail, the style wins. No text, lettering, signature or seal.", "3:2"
@@ -60,13 +104,14 @@ def prompt(project, item, style, book, note):
     elif it["type"] == "location": what = "PLACE: " + it["look"] + "\n\nShow only the place itself: no people, no creatures. Keep anything not described plain."; ar = "3:2"
     else: what = "OBJECT: " + it["look"] + "\n\nShow this one object alone, whole and clear, on a quiet plain ground in the same art style. No people."; ar = "1:1"
     return f"Create one finished book illustration.\n\nART STYLE: {own or st}\n\n{what}" + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal.", ar
-SLOTS = threading.Semaphore(6); MADE = []
-def render(k, project, item, style, book, text, ar):
+SLOTS = threading.Semaphore(6); BIG = threading.Semaphore(3); MADE = []
+def render(k, project, item, style, book, text, ar, refs=()):
     err = "The image model didn't return a picture. Try again."
-    with SLOTS:
+    with BIG if refs else SLOTS:
+        say = [{"type": "text", "text": text}] + [{"type": "image_url", "image_url": {"url": f"data:{MIME[os.path.splitext(f)[1]]};base64," + base64.b64encode(open(f, "rb").read()).decode()}} for f in refs] if refs else text
         for _ in range(3):
             try:
-                q = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=json.dumps({"model": MODEL, "messages": [{"role": "user", "content": text}], "modalities": ["image", "text"], "image_config": {"aspect_ratio": ar}}).encode(), headers={"Authorization": "Bearer " + OR_KEY, "Content-Type": "application/json"})
+                q = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=json.dumps({"model": MODEL, "messages": [{"role": "user", "content": say}], "modalities": ["image", "text"], "image_config": {"aspect_ratio": ar}}).encode(), headers={"Authorization": "Bearer " + OR_KEY, "Content-Type": "application/json"})
                 m = json.load(urllib.request.urlopen(q, timeout=180))["choices"][0]["message"]
                 if not m.get("images"): err = "The image model declined: " + (m.get("content") or "no reason given")[:200]; continue
                 b = base64.b64decode(m["images"][0]["image_url"]["url"].split(",", 1)[1]); e = kind(b)
