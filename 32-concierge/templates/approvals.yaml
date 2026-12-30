@@ -4,7 +4,7 @@ locations, key objects). Standard-library Python on SUSE BCI; no image of ours.
 
 CONTENT IS NOT IN GIT (this repo is public, the books are not). The page, book
 data and pictures sit on the volume under /data/site, copied in with:
-  tar c -C <approvals-page> index.html data img art samples | \
+  tar c -C <approvals-page> index.html data img art samples prompts | \
     kubectl -n concierge exec -i deploy/tapestry-approvals -- python3 -c \
     'import sys,tarfile; tarfile.open(fileobj=sys.stdin.buffer,mode="r|").extractall("/data/site",filter="data")'
 Source of that folder: Dropbox /Tapestry/approvals-page. Choices are in
@@ -89,6 +89,13 @@ spec:
         - name: APPROVALS_KEY
           valueFrom:
             secretKeyRef: {name: tapestry-approvals, key: session_key}
+        # The Draw button (Rick, 2026-12-30): one picture per press, asked for
+        # from the book's description. The key never reaches the browser.
+        - name: OPENROUTER_API_KEY
+          valueFrom:
+            secretKeyRef: {name: tapestry-openrouter, key: OPENROUTER_API_KEY}
+        - name: RENDER_DAILY_MAX
+          value: {{ .Values.approvals.renderDailyMax | quote }}
         ports:
         - name: http
           containerPort: 8080
