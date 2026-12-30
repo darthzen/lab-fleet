@@ -4,8 +4,10 @@ copied in out of band (this repo is public; the books are not). See templates/ap
 import hashlib, hmac, json, os, re, secrets, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 D = os.environ.get("DATA_DIR", "/data"); SITE = os.path.realpath(D + "/site"); UP = D + "/uploads"; DB = D + "/db.json"
-PIN = os.environ["APPROVALS_PIN"].strip(); KEY = os.environ["APPROVALS_KEY"].encode()
-if not re.fullmatch(r"\d{6,}", PIN) or len(KEY) < 32: raise SystemExit("APPROVALS_PIN (6+ digits) and APPROVALS_KEY (32+ chars) are required")
+PIN = os.environ.get("APPROVALS_PIN", "").strip()  # unset: no sign-in
+KEY = os.environ["APPROVALS_KEY"].encode()
+#; KEY = os.environ["APPROVALS_KEY"].encode()
+if len(KEY) < 32: raise SystemExit("APPROVALS_KEY (32+ chars) is required")
 TOKEN = hmac.new(KEY, b"session:" + PIN.encode(), hashlib.sha256).hexdigest()
 COLL = ("state", "decisions", "pics", "requests"); LOCK = threading.Lock(); FAILS = {}
 MIME = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".json": "application/json"}
@@ -48,6 +50,7 @@ class H(BaseHTTPRequestHandler):
         self.end_headers(); self.wfile.write(b)
     def js(self, o, code=200, **k): self.send(code, json.dumps(o, ensure_ascii=False), "application/json", **k)
     def ok(self):
+        if not PIN: return True
         m = re.search(r"(?:^|;\s*)tapestry=([0-9a-f]{64})", self.headers.get("Cookie", "")); return bool(m) and hmac.compare_digest(m.group(1), TOKEN)
     def body(self, cap):
         try: n = int(self.headers.get("Content-Length", ""))
