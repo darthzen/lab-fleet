@@ -1,0 +1,135 @@
+{{- /*
+Tapestry approvals: one page for every Tapestry project (style, characters,
+locations, key objects). Standard-library Python on SUSE BCI; no image of ours.
+
+CONTENT IS NOT IN GIT (this repo is public, the books are not). The page, book
+data and pictures sit on the volume under /data/site, copied in with:
+  tar c -C <approvals-page> index.html data img art samples | \
+    kubectl -n concierge exec -i deploy/tapestry-approvals -- python3 -c \
+    'import sys,tarfile; tarfile.open(fileobj=sys.stdin.buffer,mode="r|").extractall("/data/site",filter="data")'
+Source of that folder: Dropbox /Tapestry/approvals-page. Choices are in
+/data/db.json and uploads in /data/uploads.
+
+SECRET (out of band): tapestry-approvals, keys pin (6+ digits) and session_key
+(32+ characters). Changing either signs every browser out.
+
+EXPOSURE: ClusterIP only. Reached through the tunnel rule for
+tesladash.ash4d.com in 23-cloudflare-tunnel (temporary, Rick 2026-12-30).
+*/ -}}
+{{- if .Values.approvals.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tapestry-approvals
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: tapestry-approvals
+data:
+  server.py: |
+    {{- .Files.Get "files/approvals/server.py" | nindent 4 }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tapestry-approvals-data
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: tapestry-approvals
+  annotations:
+    # Every approval and added picture.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: freezer
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tapestry-approvals
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: tapestry-approvals
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: tapestry-approvals
+  template:
+    metadata:
+      labels:
+        app: tapestry-approvals
+      annotations:
+        checksum/server: {{ .Files.Get "files/approvals/server.py" | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: approvals
+        image: {{ .Values.approvals.image }}
+        imagePullPolicy: IfNotPresent
+        command: ["python3", "-B", "/app/server.py"]
+        env:
+        - name: APPROVALS_PIN
+          valueFrom:
+            secretKeyRef: {name: tapestry-approvals, key: pin}
+        - name: APPROVALS_KEY
+          valueFrom:
+            secretKeyRef: {name: tapestry-approvals, key: session_key}
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet: {path: /healthz, port: http}
+          periodSeconds: 5
+        livenessProbe:
+          httpGet: {path: /healthz, port: http}
+          periodSeconds: 30
+        resources:
+          requests: {cpu: 10m, memory: 48Mi}
+          limits: {cpu: 500m, memory: 256Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        volumeMounts:
+        - name: app
+          mountPath: /app
+          readOnly: true
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: app
+        configMap:
+          name: tapestry-approvals
+      - name: data
+        persistentVolumeClaim:
+          claimName: tapestry-approvals-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tapestry-approvals
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: tapestry-approvals
+spec:
+  selector:
+    app: tapestry-approvals
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http
+{{- end }}
