@@ -2,6 +2,8 @@
 name: model-hosting
 description: Download a GGUF model, run it on llama-server on the two V100s as a test pod, measure it, and tear it down.
 ---
+**Retired 2026-12-30: the two V100s are coming out of sdf1, so there is no GPU here to host a model on.** Do not follow the steps below. If Rick asks to host a model, tell him this and suggest OpenRouter.
+
 Hosting a local model on sdf1 has four parts: the image, the model file, a test pod, and the teardown. Load the kubernetes skill too. Starting anything on the GPUs needs Rick's say-so in the conversation, and llama-server, Ollama and ComfyUI in namespace ai must be at 0 replicas first: check with `kubectl -n ai get deploy llama-server ollama comfyui`.
 
 The image. Production llama-server uses the upstream image named in ~/src/lab-fleet/26-llama-server/llama-server.yaml. When a model needs a newer llama.cpp than upstream publishes as an image, check which release added the architecture (the pull request on github.com/ggml-org/llama.cpp and the release tag after it), then use or build `registry.ash4d.com/ash4d-lab/llama-server-cuda:<release>-<n>`. The Containerfile is in ~/src/llama-server-cuda on your machine: BCI base, the release's ubuntu-cuda-12.8 tarball plus its cudart tarball. b12611-1 exists and runs on the V100s.

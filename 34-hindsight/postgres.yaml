@@ -22,7 +22,7 @@ metadata:
     app: hindsight-postgres
 spec:
   serviceName: hindsight-postgres
-  replicas: 1
+  replicas: 0  # parked with hindsight-api, 2026-12-30; the volume is kept
   selector:
     matchLabels:
       app: hindsight-postgres

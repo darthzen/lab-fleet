@@ -13,10 +13,6 @@ data:
         "systemd": {
           "type": "streamable-http",
           "url": "http://192.168.7.149:8090/mcp"
-        },
-        "docs": {
-          "type": "streamable-http",
-          "url": "http://docs-rag-mcp.ai.svc.cluster.local:8080/mcp"
         }
       }
     }

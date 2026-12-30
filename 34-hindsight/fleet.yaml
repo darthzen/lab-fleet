@@ -11,7 +11,9 @@
 # instance where `default` does not exist. Import first, repoint clients after.
 #
 # PRIVACY — nothing in this bundle sends memory content off the box:
-#   - LLM (fact extraction, reflect): the lab llama-server (26-llama-server),
+#   - PARKED 2026-12-30: all replicas 0. llama-server was removed with the
+#     V100s, so set an OpenRouter LLM (ZDR key, below) before scaling up.
+#   - LLM (fact extraction, reflect), until then: the lab llama-server,
 #     in-cluster, via its OpenAI-compatible API. If llama-server is scaled to 0
 #     (ComfyUI has the V100s), retains queue and retry; recall still works.
 #     Moving this to OpenRouter is allowed ONLY with a key whose account

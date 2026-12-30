@@ -214,7 +214,7 @@ in the four files that have never been applied (`lab-metallb-system`,
 | `lab-emby` | ✅ adopted 2026-07-29 — no-op, no restart |
 | `lab-resilio` | ✅ adopted 2026-07-29 — no-op, no restart |
 | `lab-hermes` | ✅ adopted 2026-07-29 — needed a manual pre-apply; one expected restart |
-| `lab-ai` | 🔶 **partial** — 5 raw paths adopted 2026-07-29 (all no-ops); `04-ollama` Helm path adopted 2026-07-30 via SSA handoff (explicit exporter child entry removed per correction 4); `21-unsloth-studio` live. `05-open-webui` and `06-milvus` **not yet added**. No `.yaml` file — patch `spec.paths` to widen |
+| `lab-ai` | 2026-12-30: only `09-mcp` (with nested `jev` and `oracle`) remains. 04, 05, 06, 07, 08, 21, 26, `09-mcp/docs-rag` and `09-mcp/ollama-code` were removed with the V100s. The widen commands above are history; do not run them |
 | `lab-metallb-system` | not yet applied |
 | `lab-nvidia-device-plugin` | not yet applied |
 | `lab-cattle-monitoring-system` | not yet applied |

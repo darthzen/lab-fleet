@@ -6,6 +6,13 @@ mcp: pipeline http://pipeline-mcp.concierge.svc.cluster.local:8080/mcp bearer=PI
 
 # Pipeline
 
+**Since 2026-12-30 llama-server and ComfyUI no longer exist: the two V100s are
+coming out of sdf1.** The `scale` tool has nothing to act on. Do not run any step below that needs them: `scale`,
+`comfyui_render`, `model_install`, LoRA renders, LoRA training, or
+`gwen_profile_set local`. Renders go through `ou_render` only (see
+"OpenUncensored render flow"). If Rick asks for a render that needs ComfyUI or
+a character LoRA, tell him ComfyUI was removed.
+
 Your one skill. It talks to the pipeline-mcp server, which holds the narrow
 RBAC for the GPU workloads, a Clockwork token for Alice's agent account, the
 `runner` agent's Clockwork token for render runs, and the Telegram bot that

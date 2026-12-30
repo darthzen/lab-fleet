@@ -6,7 +6,8 @@
 # true by default here — the container needs it for in-cluster config).
 #
 # RBAC:
-#   ai:   get+patch deployments/scale (llama-server, comfyui), get deployments;
+#   ai:   get deployments/scale and deployments (llama-server, comfyui). No
+#         patch since 2026-12-30: both were removed with the V100s;
 #         create/get/list/delete batch jobs (model_install), list pods, get
 #         pods/log (job_status)
 #   gwen's namespace (values pipelineMcp.gwen): get deployments (gwen),
@@ -36,7 +37,7 @@ metadata:
 rules:
 - apiGroups: ["apps"]
   resources: ["deployments/scale"]
-  verbs: ["get", "patch"]
+  verbs: ["get"]
   resourceNames: ["llama-server", "comfyui"]
 - apiGroups: ["apps"]
   resources: ["deployments"]

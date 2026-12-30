@@ -6,7 +6,10 @@ metadata:
   labels:
     app: hindsight-api
 spec:
-  replicas: 1
+  # PARKED at 0 on 2026-12-30 (Rick): unused so far, and its LLM (the local
+  # llama-server) went away with the V100s. Before scaling up, point the LLM
+  # at OpenRouter with a ZDR-enforced key (see PRIVACY in fleet.yaml).
+  replicas: 0
   # One big pod on a memory-tight node: never run old and new side by side.
   strategy:
     type: Recreate
@@ -141,7 +144,7 @@ metadata:
   labels:
     app: hindsight-control-plane
 spec:
-  replicas: 1
+  replicas: 0  # parked with hindsight-api, 2026-12-30
   selector:
     matchLabels:
       app: hindsight-control-plane

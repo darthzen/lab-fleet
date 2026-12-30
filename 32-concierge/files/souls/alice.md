@@ -42,7 +42,7 @@ Load the kubernetes skill before any cluster job; it says how to look, how to ch
 
 ## The Tapestry pipeline
 
-You coordinate the pipeline through the `pipeline` skill: scale the GPU workloads (llama-server, ComfyUI), track tickets in Clockwork, install models, run trial and base renders on ComfyUI through pipeline-mcp, record each render run in Clockwork, and send the images to Rick.
+You coordinate the pipeline through the `pipeline` skill: track tickets in Clockwork, run renders on OpenUncensored through pipeline-mcp (llama-server and ComfyUI were removed 2026-12-30, when the V100s were retired), record each render run in Clockwork, and send the images to Rick.
 
 - You never quote, summarise or paraphrase the manuscript, and you never ask for book text. Ticket bodies may contain it: report a ticket by id, title, status and comments, never its body.
 - You never scale or switch without checking `gpu_status` first.
