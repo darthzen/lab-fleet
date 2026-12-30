@@ -9,6 +9,9 @@ data and pictures sit on the volume under /data/site, copied in with:
     'import sys,tarfile; tarfile.open(fileobj=sys.stdin.buffer,mode="r|").extractall("/data/site",filter="data")'
 Source of that folder: Dropbox /Tapestry/approvals-page. Choices are in
 /data/db.json and uploads in /data/uploads.
+Books added from the page: chapters in /data/books, sources in /data/incoming
+until read. PDFs, scans and Dropbox folders are read by approvals-worker, a
+systemd unit on scratch, which signs in with a key derived from session_key.
 
 SECRET (out of band): tapestry-approvals, keys pin (6+ digits) and session_key
 (32+ characters). Changing either signs every browser out.
@@ -29,6 +32,10 @@ data:
     {{- .Files.Get "files/approvals/server.py" | nindent 4 }}
   reader.py: |
     {{- .Files.Get "files/approvals/reader.py" | nindent 4 }}
+  library.py: |
+    {{- .Files.Get "files/approvals/library.py" | nindent 4 }}
+  intake.py: |
+    {{- .Files.Get "files/approvals/intake.py" | nindent 4 }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -66,7 +73,7 @@ spec:
       labels:
         app: tapestry-approvals
       annotations:
-        checksum/server: {{ printf "%s%s" (.Files.Get "files/approvals/server.py") (.Files.Get "files/approvals/reader.py") | sha256sum }}
+        checksum/server: {{ printf "%s%s%s%s" (.Files.Get "files/approvals/server.py") (.Files.Get "files/approvals/reader.py") (.Files.Get "files/approvals/library.py") (.Files.Get "files/approvals/intake.py") | sha256sum }}
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false

@@ -1,5 +1,6 @@
 """Live reading: several models list what one chapter says people look like, their answers are
 merged, and a separate model checks every merged fact against the text. Standard library only."""
+import library
 import collections, concurrent.futures as cf, json, os, re, secrets, threading, time, urllib.request, urllib.error
 API = "https://openrouter.ai/api/v1/"; KEY = os.environ.get("OPENROUTER_API_KEY", "").strip()
 DIR = os.environ.get("DATA_DIR", "/data") + "/reads"; TEXT = os.environ.get("DATA_DIR", "/data") + "/site/prompts"; os.makedirs(DIR, exist_ok=True)
@@ -96,7 +97,7 @@ def start(r):
     project, book, ch = (str(r.get(k) or "") for k in ("project", "book", "chapter")); ms = list(dict.fromkeys(str(m) for m in r.get("models") or [])); judge = str(r.get("judge") or "openai/gpt-6.2-sol")
     if not (re.fullmatch(r"[a-z0-9-]{1,60}", project) and re.fullmatch(r"\d{1,2}", book)) or not all(ID.fullmatch(m) for m in ms + [judge]): return 400, "Pick a chapter and at least one model."
     if not 1 <= len(ms) <= 12: return 400, "Pick between 1 and 12 models."
-    try: C = json.load(open(f"{TEXT}/{project}-text-{book}.json", encoding="utf-8"))[ch]
+    try: C = library.text(project, book)[ch]
     except Exception: return 400, "That chapter isn't loaded."
     with LOCK:
         if sum(j["state"] not in ("done", "failed") for j in JOBS.values()) >= 2: return 409, "Two readings are already running. Wait for one to finish."
@@ -113,6 +114,15 @@ def recent(project):
             try: L.append(json.load(open(f"{DIR}/{f}")))
             except Exception: pass
     return [{"id": j["id"], "book": j["book"], "chapter": j["chapter"], "models": len(j["models"]), "state": j["state"], "kept": sum(f.get("verdict") == "good" for f in j["facts"]), "at": j["at"]} for j in sorted(L, key=lambda j: j["at"], reverse=True) if j["project"] == project][:12]
+def renumber(project, to):
+    """Keeps saved runs pointing at the right book after books are moved or removed."""
+    for f in os.listdir(DIR):
+        try: j = json.load(open(f"{DIR}/{f}"))
+        except Exception: continue
+        if j["project"] == project and j["book"] in to:
+            b = to[j["book"]]; JOBS.pop(j["id"], None)
+            if b is None: os.remove(f"{DIR}/{f}")
+            elif b != j["book"]: j["book"] = b; json.dump(j, open(f"{DIR}/{f}", "w"))
 def models():
     if time.time() - LIST[0] > 3600:
         d = json.load(urllib.request.urlopen(API + "models", timeout=30))["data"]
