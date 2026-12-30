@@ -99,6 +99,10 @@ def start(r):
     if not 1 <= len(ms) <= 12: return 400, "Pick between 1 and 12 models."
     try: C = library.text(project, book)[ch]
     except Exception: return 400, "That chapter isn't loaded."
+    try: have = {m["id"]: m for m in models()}
+    except Exception: have = {}
+    n = sum(len(x.split()) for x in C["paragraphs"].values()); bad = [have[m]["name"] for m in ms if m in have and not fits(have[m], n)]
+    if bad: return 400, f"That chapter is too long for {', '.join(bad)}."
     with LOCK:
         if sum(j["state"] not in ("done", "failed") for j in JOBS.values()) >= 2: return 409, "Two readings are already running. Wait for one to finish."
         job = {"id": secrets.token_hex(6), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "t": time.time(), "project": project, "book": book, "chapter": ch, "state": "reading", "models": [{"id": m, "state": "waiting", "seen": 0} for m in ms], "judge": {"id": judge}, "facts": []}; JOBS[job["id"]] = job
@@ -123,8 +127,15 @@ def renumber(project, to):
             b = to[j["book"]]; JOBS.pop(j["id"], None)
             if b is None: os.remove(f"{DIR}/{f}")
             elif b != j["book"]: j["book"] = b; json.dump(j, open(f"{DIR}/{f}", "w"))
+def limits(m):
+    """What OpenRouter publishes: room for text, room for the answer, and whether it thinks first."""
+    t = m.get("top_provider") or {}; g = m.get("reasoning") or {}; ctx = min(x for x in (m.get("context_length"), t.get("context_length"), 10**9) if x)
+    return {"ctx": ctx, "out": min(t.get("max_completion_tokens") or ctx, ctx), "think": bool(g.get("mandatory") or g.get("default_enabled"))}
+def fits(m, words):
+    """Whether a chapter fits. Measured on real runs: 1.45 tokens in per word; answers near 1 per word, plus thinking. The page has the same sum."""
+    need = 1.2 * words + 1000 + (1.5 * words + 8000 if m["think"] else 0); return m["out"] >= need and m["ctx"] >= 1.5 * words + 500 + need
 def models():
     if time.time() - LIST[0] > 3600:
         d = json.load(urllib.request.urlopen(API + "models", timeout=30))["data"]
-        LIST[:] = [time.time(), sorted([{"id": m["id"], "name": m["name"]} for m in d if "structured_outputs" in (m.get("supported_parameters") or []) and "text" in m["architecture"]["output_modalities"] and not re.search(r"^~|:", m["id"])], key=lambda m: m["name"])]
+        LIST[:] = [time.time(), sorted([{"id": m["id"], "name": m["name"], **limits(m)} for m in d if "structured_outputs" in (m.get("supported_parameters") or []) and "text" in m["architecture"]["output_modalities"] and not re.search(r"^~|:", m["id"])], key=lambda m: m["name"])]
     return LIST[1]
