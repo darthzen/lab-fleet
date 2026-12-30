@@ -50,17 +50,18 @@ def prompt(project, item, style, book, note):
     if it["type"] == "character":
         b = it["books"].get(book) or next(iter(it["books"].values())); seen = b["looks"] + [c for c in b["changes"]]
         look = "\n".join("- " + l["text"] for l in b["looks"][:30]) or "\n".join("- " + l["text"] for l in seen[:10])
+        if not look: raise ValueError("no description")
         what = "CHARACTER, described only by these facts from the book:\n" + look + "\n\nOne full-length figure, three-quarter front view, standing naturally, on a quiet plain ground in the same art style. Follow every fact. Where two outfits or states conflict, use the first listed. Keep anything not described plain."
         if it.get("age") != "adult": what += " This may be a young person: draw them at the age described, in ordinary, fully covering clothes as described, with a neutral natural pose and no glamour styling."
         ar = "3:4"
     elif it["type"] == "location": what = "PLACE: " + it["look"] + "\n\nShow only the place itself: no people, no creatures. Keep anything not described plain."; ar = "3:2"
     else: what = "OBJECT: " + it["look"] + "\n\nShow this one object alone, whole and clear, on a quiet plain ground in the same art style. No people."; ar = "1:1"
     return f"Create one finished book illustration.\n\nART STYLE: {own or st}\n\n{what}" + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal.", ar
-SLOTS = threading.Semaphore(4); MADE = []
+SLOTS = threading.Semaphore(6); MADE = []
 def render(k, project, item, style, book, text, ar):
     err = "The image model didn't return a picture. Try again."
     with SLOTS:
-        for _ in range(2):
+        for _ in range(3):
             try:
                 q = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=json.dumps({"model": MODEL, "messages": [{"role": "user", "content": text}], "modalities": ["image", "text"], "image_config": {"aspect_ratio": ar}}).encode(), headers={"Authorization": "Bearer " + OR_KEY, "Content-Type": "application/json"})
                 m = json.load(urllib.request.urlopen(q, timeout=180))["choices"][0]["message"]
@@ -73,7 +74,7 @@ def render(k, project, item, style, book, text, ar):
                     STORE["pics"][f"{item}-{i}"] = {"project": project, "style": style, "item": item, "asset": i, "book": book, "made": MODEL, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
                     STORE["requests"].pop(k, None); write()
                 return
-            except Exception as x: print("render", k, type(x).__name__, getattr(x, "code", ""), flush=True)
+            except Exception as x: print("render", k, type(x).__name__, getattr(x, "code", ""), flush=True); time.sleep(5)
     with LOCK: STORE["requests"][k] = {"project": project, "style": style, "item": item, "status": "failed", "error": err}; write()
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"; timeout = 60
@@ -126,21 +127,28 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, "Wrong PIN")
         if not self.ok(): return self.send(401, "Sign in first")
         if self.path == "/api/render":
-            b = self.body(8000)
+            b = self.body(65536)
             if b is None: return
             if not OR_KEY: return self.send(503, "Drawing isn't set up here.")
             try:
-                r = json.loads(b); project, item, style, book, note = (str(r.get(x) or "") for x in ("project", "item", "style", "book", "note"))
-                assert re.fullmatch(r"[a-z0-9-]{1,60}", project); text, ar = prompt(project, item, style, book, note[:1500])
+                r = json.loads(b); project, style, note = (str(r.get(x) or "") for x in ("project", "style", "note"))
+                want = [(str(x["item"]), str(x.get("book") or "")) for x in (r["items"] if "items" in r else [r])][:300]
+                assert want and re.fullmatch(r"[a-z0-9-]{1,60}", project)
             except Exception: return self.send(400, "That one can't be drawn yet.")
-            k = f"{project}~{style}~{item}"; now = time.time()
+            jobs = []; now = time.time()
+            for item, book in want:
+                try: jobs.append((f"{project}~{style}~{item}", project, item, style, book, *prompt(project, item, style, book, note[:1500])))
+                except Exception: pass
+            if not jobs: return self.send(400, "The books don't describe that one, so there's nothing to draw from.")
             with LOCK:
                 MADE[:] = [t for t in MADE if t > now - 86400]
-                if STORE["requests"].get(k, {}).get("status") == "drawing": return self.send(409, "That one is already being drawn.")
-                if DAILY and len(MADE) >= DAILY: return self.send(429, f"{DAILY} pictures have been drawn in the last day, which is the limit set for this page.")
-                MADE.append(now); STORE["requests"][k] = {"project": project, "style": style, "item": item, "status": "drawing", "at": now}; write()
-            threading.Thread(target=render, args=(k, project, item, style, book, text, ar), daemon=True).start()
-            return self.js({"ok": 1}, 202)
+                jobs = [x for x in jobs if STORE["requests"].get(x[0], {}).get("status") != "drawing"]
+                if not jobs: return self.send(409, "Already being drawn.")
+                if DAILY and len(MADE) + len(jobs) > DAILY: return self.send(429, f"That would pass the limit of {DAILY} pictures a day set for this page.")
+                for x in jobs: MADE.append(now); STORE["requests"][x[0]] = {"project": project, "style": style, "item": x[2], "status": "drawing", "at": now}
+                write()
+            for x in jobs: threading.Thread(target=render, args=x, daemon=True).start()
+            return self.js({"ok": len(jobs)}, 202)
         if self.path != "/api/upload": return self.send(404, "Not found")
         b = self.body(32 << 20)
         if b is None: return
