@@ -60,6 +60,18 @@ def picture(project, style, it, book):
     if re.fullmatch(r"[0-9a-f]{32}", ref): f = next((f"{UP}/{ref}{e}" for e in (".png", ".jpg", ".webp") if os.path.exists(f"{UP}/{ref}{e}")), None)
     else: f = os.path.realpath(f"{SITE}/{ref}"); f = f if f.startswith(SITE + os.sep) and os.path.exists(f) else None
     return f
+def outfits(project):
+    try: return data(f"data/{project}-outfits.json")
+    except FileNotFoundError: return {}
+def outfit(project, item, style, note):
+    """The same person as in their main picture, wearing one of their outfits."""
+    c, o = next((c, o) for c, L in outfits(project).items() for o in L if o["id"] == item)
+    it = next(x for x in data(f"data/{project}.json") if x["id"] == c); f = picture(project, style, it, o["books"][0])
+    if not f: raise ValueError("no main picture")
+    own = data("prompts/locked.json").get(project, {}).get(style) or data("prompts/styles.json")[style]
+    t = f"Create one finished book illustration.\n\nART STYLE: {own}\n\nReference image 1 shows a character. Draw the SAME person: identical face, hair, skin, build, age, marks and any unusual body parts, in the same art style. Change only what they wear.\n\nOUTFIT: {o['look']}\n\nReplace every garment from the reference with this outfit. Where the description leaves a gap, add plain, modest layers so they are fully dressed. One full-length figure from head to feet, three-quarter front view, standing naturally, on a quiet plain ground."
+    if it.get("age") != "adult": t += " This may be a young person: draw them at the age shown, in ordinary, fully covering clothes as described, with a neutral natural pose and no glamour styling."
+    return t + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal.", "3:4", [f]
 ORDER = ("age", "height", "build", "face", "hair", "eyes", "marks", "clothing", "condition", "other", "accessories")
 def moment(project, item, style, note):
     """One picture of a moment: its people, place and things come from the pictures already made of them."""
@@ -74,10 +86,13 @@ def moment(project, item, style, note):
     for c in list(s.get("cast") or [])[:6]:
         it = items.get(c); here = (base.get("looks") or {}).get(c)
         if not it and not here: continue
+        L = outfits(project).get(c, []); w = (s.get("wear") or {}).get(c); o = next((o for o in L if o["id"] == w), None) or (None if w == "none" else next((o for o in L if item in o["scenes"]), None))
+        worn = o if o and picture(project, style, o, book) else None
         name = it["name"] if it else here["name"]; young |= ((it or {}).get("age") or (here or {}).get("age")) != "adult"
         if here: look = [t for k in ORDER for t in (here["look"].get(k) or [])[:6 if k == "accessories" else 5]]
         else: b = it["books"].get(book) or next(iter(it["books"].values())); look = [l["text"] for l in b["looks"][:16]]
-        lines.append((ref(it, "the character") if it else f"There is no reference image of {name}.") + " Keep the same face, hair, build and age as the reference where there is one. In this moment: " + "; ".join(look)[:1500])
+        if o and not here: look = [t for t in look] + ["wearing: " + o["look"]]
+        lines.append((ref({**worn, "name": name}, "the character, in the outfit they wear here,") if worn else ref(it, "the character") if it else f"There is no reference image of {name}.") + " Keep the same face, hair, build and age as the reference where there is one. In this moment: " + "; ".join(look)[:1500])
     L = items.get(s.get("location") or "")
     if L: lines.append(ref(L, "the place") + " " + L["look"][:500])
     for o in list(s.get("objects") or [])[:4]:
@@ -90,6 +105,7 @@ def moment(project, item, style, note):
 def prompt(project, item, style, book, note):
     """The picture is asked for from the book's own description, never by name."""
     if item.startswith(("sc-", "my-")): return moment(project, item, style, note)
+    if item.startswith("of-"): return outfit(project, item, style, note)
     if item == "_style":
         scene = next(p for p in json.load(open(f"{SITE}/data/projects.json", encoding="utf-8")) if p["id"] == project)["scene"]
         return f"Create one finished book illustration.\n\nART STYLE, MOST IMPORTANT: {json.load(open(f'{SITE}/prompts/styles.json', encoding='utf-8'))[style]}\n\nSCENE: {scene}\n\nIf the style limits colour or detail, the style wins. No text, lettering, signature or seal.", "3:2"
