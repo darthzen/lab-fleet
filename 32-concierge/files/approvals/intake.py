@@ -1,0 +1,155 @@
+"""Turns book files into chapters. Standard library only, shared by the page's server (ebooks and
+text) and the lab worker (PDFs and scanned pages, which it reads with Docling first)."""
+import html.parser, os, posixpath, re, shutil, urllib.parse, zipfile
+import xml.etree.ElementTree as ET
+TEXTS = {".epub", ".txt", ".md", ".markdown", ".docx", ".html", ".htm", ".xhtml"}; PICS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}; KINDLE = {".mobi", ".azw", ".azw3", ".kfx"}
+CAP = 4 << 30
+HEAD = re.compile(r"^\W*(chapter\s+[\w-]+|prologue|epilogue|interlude|(?:part|book)\s+(?:\d+|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten))\b.{0,80}$", re.I)
+SKIP = re.compile(r"^\W*(copyright|contents|table of contents|title page|cover|dedication|acknowledge?ments?|about the (author|publisher|type)|also by|other books|by the same author|praise for|(book )?synopsis|about this e?book|author dedication|imprint|colophon|index|newsletter|join the mailing|map|maps|epigraph|glossary|bibliography|notes|footnotes|the full project gutenberg.*|transcriber.s notes?)\b", re.I)
+def natural(s): return [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", s)]
+def clean(name):
+    s = os.path.splitext(os.path.basename(name.rstrip("/")))[0]; s = re.sub(r"[_]+", " ", s); s = re.sub(r"\((nk|retail|epub|v?\d[\d.]*)\)|\[[^\]]*\]", "", s, flags=re.I); return re.sub(r"\s+", " ", s).strip(" -") or "Untitled"
+def junk(p): return any(x.startswith((".", "__MACOSX")) for x in p.replace("\\", "/").split("/")) or os.path.basename(p) in ("Thumbs.db", "desktop.ini")
+def unzip(path, to):
+    """Unpacks plain files only, inside `to`, up to a size limit."""
+    os.makedirs(to, exist_ok=True); root = os.path.realpath(to); n = 0
+    with zipfile.ZipFile(path) as z:
+        L = [i for i in z.infolist() if not i.is_dir() and not junk(i.filename) and (i.external_attr >> 28) != 0xA]
+        if len(L) > 20000 or sum(i.file_size for i in L) > CAP: raise ValueError("That zip is too big to unpack.")
+        for i in L:
+            f = os.path.realpath(os.path.join(root, i.filename.replace("\\", "/").lstrip("/")))
+            if not f.startswith(root + os.sep): continue
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            with z.open(i) as a, open(f, "wb") as b:
+                while c := a.read(1 << 20):
+                    n += len(c)
+                    if n > CAP: raise ValueError("That zip is too big to unpack.")
+                    b.write(c)
+def units(files, tmp, depth=0):
+    """files: [(name shown, path on disk)] -> ([{title, kind: text|pdf|pages, src: [paths]}], [names left out])"""
+    U = []; left = []; pics = {}
+    for name, path in sorted(files, key=lambda f: natural(f[0])):
+        if junk(name): continue
+        e = os.path.splitext(name)[1].lower()
+        if e in TEXTS: U.append({"title": clean(name), "kind": "text", "src": [path]})
+        elif e == ".pdf": U.append({"title": clean(name), "kind": "pdf", "src": [path]})
+        elif e in PICS: pics.setdefault(os.path.dirname(name.replace("\\", "/")), []).append(path)
+        elif e == ".zip" and depth < 2:
+            to = os.path.join(tmp, f"z{depth}-{len(os.listdir(tmp)) if os.path.isdir(tmp) else 0}")
+            try:
+                unzip(path, to); inner = [(os.path.relpath(os.path.join(d, f), to), os.path.join(d, f)) for d, _, F in os.walk(to) for f in F]; a, b = units(inner, tmp, depth + 1)
+                pg = [u for u in a if u["kind"] == "pages"]
+                if len(pg) == 1: pg[0]["title"] = clean(name)
+                U += a; left += b
+            except (zipfile.BadZipFile, ValueError, NotImplementedError, RuntimeError) as x: left.append(f"{name} ({x if isinstance(x, ValueError) else 'could not be opened'})")
+        elif e in KINDLE: left.append(f"{name} (Kindle format, save it as EPUB first)")
+    text = any(u["kind"] != "pages" for u in U)
+    for d, P in pics.items():
+        if len(P) >= (20 if text else 5): U.append({"title": clean(d) if d else "Scanned pages", "kind": "pages", "src": sorted(P, key=lambda p: natural(os.path.basename(p)))})
+    return sorted(U, key=lambda u: natural(u["title"])), left
+class Html(html.parser.HTMLParser):
+    BLOCK = {"p", "div", "li", "blockquote", "br", "tr", "section", "article", "h1", "h2", "h3", "h4", "h5", "h6", "body", "td", "pre", "hr"}
+    def __init__(s): super().__init__(convert_charrefs=True); s.out = []; s.buf = ""; s.h = 0; s.mute = 0
+    def flush(s):
+        t = re.sub(r"\s+", " ", s.buf).strip(); s.buf = ""
+        if t:
+            if s.h and s.out and s.out[-1][0] == "h" and s.join: s.out[-1] = ("h", s.out[-1][1] + " " + t)
+            else: s.out.append(("h" if s.h else "p", t))
+            s.join = bool(s.h)
+    join = False
+    def handle_starttag(s, t, a):
+        if t in ("script", "style", "head", "title", "nav"): s.mute += 1
+        elif t in s.BLOCK:
+            s.flush()
+            if t in ("h1", "h2", "h3"): s.h += 1; s.join = False
+    def handle_endtag(s, t):
+        if t in ("script", "style", "head", "title", "nav"): s.mute = max(0, s.mute - 1)
+        elif t in s.BLOCK:
+            s.flush()
+            if t in ("h1", "h2", "h3"): s.h = max(0, s.h - 1)
+    def handle_data(s, d):
+        if not s.mute: s.buf += d
+def blocks_html(t): p = Html(); p.feed(t); p.flush(); return p.out
+def decode(b):
+    for e in ("utf-8-sig", "cp1252"):
+        try: return b.decode(e)
+        except UnicodeDecodeError: pass
+    return b.decode("latin-1")
+def tag(e): return e.tag.rsplit("}", 1)[-1]
+def epub(path):
+    """-> (title, author, blocks). Each contents entry or file heading opens a section."""
+    with zipfile.ZipFile(path) as z:
+        def xml(n): return ET.fromstring(z.read(n))
+        opf = next(e.get("full-path") for e in xml("META-INF/container.xml").iter() if tag(e) == "rootfile"); base = posixpath.dirname(opf); R = xml(opf); at = lambda h: posixpath.normpath(posixpath.join(base, urllib.parse.unquote(h.split("#")[0])))
+        meta = lambda n: next((e.text.strip() for e in R.iter() if tag(e) == n and e.text and e.text.strip()), ""); M = {e.get("id"): e for e in R.iter() if tag(e) == "item"}; spine = [M[e.get("idref")] for e in R.iter() if tag(e) == "itemref" and e.get("idref") in M and e.get("linear") != "no"]; toc = {}
+        for e in M.values():
+            try:
+                f = at(e.get("href")); d = posixpath.dirname(f); to = lambda h: posixpath.normpath(posixpath.join(d, urllib.parse.unquote(h.split("#")[0])))
+                if e.get("media-type") == "application/x-dtbncx+xml":
+                    for n in xml(f).iter():
+                        if tag(n) == "navPoint": toc.setdefault(to(next(c.get("src") for c in n if tag(c) == "content")), " ".join("".join(next(c for c in n if tag(c) == "navLabel").itertext()).split()))
+                elif "nav" in (e.get("properties") or "").split():
+                    for n in xml(f).iter():
+                        if tag(n) == "a" and n.get("href"): toc.setdefault(to(n.get("href")), " ".join("".join(n.itertext()).split()))
+            except (KeyError, StopIteration, ET.ParseError): pass
+        B = []
+        for e in spine:
+            try: b = blocks_html(decode(z.read(at(e.get("href")))))
+            except KeyError: continue
+            t = toc.get(at(e.get("href")))
+            if t:
+                k = re.sub(r"\W+", "", t).lower(); i = next((i for i, (h, x) in enumerate(b[:4]) if (y := re.sub(r"\W+", "", x).lower()) and len(x) < 120 and (y in k or k in y)), None); B.append(("s", t)); b = [x for j, x in enumerate(b) if j != i] if i is not None else b
+            B += b
+        return meta("title"), meta("creator"), B
+def docx(path):
+    with zipfile.ZipFile(path) as z: R = ET.fromstring(z.read("word/document.xml"))
+    B = []
+    for p in R.iter():
+        if tag(p) != "p": continue
+        t = "".join((e.text or "") if tag(e) == "t" else "\t" if tag(e) == "tab" else "" for e in p.iter()); t = re.sub(r"\s+", " ", t).strip(); st = next((next(iter(e.attrib.values()), "") for e in p.iter() if tag(e) == "pStyle"), "")
+        if t: B.append(("h" if re.match(r"(heading|title)", st, re.I) else "p", t))
+    return "", "", B
+def plain(path):
+    t = decode(open(path, "rb").read()).replace("\r\n", "\n").replace("\r", "\n"); a = re.search(r"\*\*\* ?START OF.*?\*\*\*", t); z = re.search(r"\*\*\* ?END OF", t); m = re.search(r"^Title:\s*(.+)$", t[:3000], re.M); w = re.search(r"^Author:\s*(.+)$", t[:3000], re.M); t = t[a.end() if a else 0:z.start() if z else len(t)]
+    L = re.split(r"\n\s*\n", t); L = L if len(L) > t.count("\n") / 40 else t.split("\n"); B = []
+    for x in L:
+        x = re.sub(r"\s+", " ", x).strip()
+        if x: B.append(("h" if re.match(r"#{1,3} ", x) else "p", re.sub(r"^#+\s*", "", x)))
+    return m.group(1).strip() if m else "", w.group(1).strip() if w else "", B
+def chapters(B):
+    """blocks -> {ch01: {label, paragraphs}}. Contents entries first, then 'Chapter N' lines, then headings, then even parts."""
+    words = lambda P: sum(len(x.split()) for x in P)
+    def cut(test):
+        S = []
+        for k, t in B:
+            if test(k, t): S.append([t.strip(" *#"), []])
+            elif S: S[-1][1].append(t)
+        T = []
+        for l, P in S:
+            if words(P) < 150 and T and T[-1][2] and not HEAD.match(T[-1][0]): pass
+            T.append([l, P, words(P) < 60])
+        out = []; lead = ""
+        for l, P, tiny in T:
+            if tiny: lead = l if HEAD.match(l) and not re.match(r"\W*(part|book)\b", l, re.I) else ""; continue
+            if re.fullmatch(r"(\d{1,3}|[IVXLC]{1,7})\.?", l.strip()): l = "Chapter " + l.strip(" .")
+            elif lead and not HEAD.match(l) and not re.match(r"\d", l): l = f"{lead}: {l}"
+            lead = ""
+            if not SKIP.match(l) and words(P) >= 150: out.append((l[:90], P))
+        return out
+    total = words([t for k, t in B if k != "s"]); best = []
+    for test in (lambda k, t: k == "s", lambda k, t: k != "s" and len(t) < 110 and HEAD.match(t) and (k == "h" or len(t.split()) < 12), lambda k, t: k == "h"):
+        C = cut(test)
+        if len(C) >= 3 and words([x for _, P in C for x in P]) > .75 * total and total / len(C) < 25000: best = C; break
+    if not best:
+        P = [t for k, t in B if k == "p"]; best = []; cur = []
+        for x in P:
+            cur.append(x)
+            if words(cur) > 4000: best.append((f"Part {len(best) + 1}", cur)); cur = []
+        if cur and (words(cur) > 400 or not best): best.append((f"Part {len(best) + 1}", cur))
+    return {f"ch{n:02d}": {"label": l, "paragraphs": {f"ch{n:02d}.p{k:03d}": x for k, x in enumerate(P, 1)}} for n, (l, P) in enumerate(best, 1)}
+def read_text(path):
+    """-> (title, author, chapters)"""
+    e = os.path.splitext(path)[1].lower(); t, a, B = epub(path) if e == ".epub" else docx(path) if e == ".docx" else ("", "", blocks_html(decode(open(path, "rb").read()))) if e in (".html", ".htm", ".xhtml") else plain(path)
+    C = chapters(B)
+    if sum(len(p.split()) for c in C.values() for p in c["paragraphs"].values()) < 100: raise ValueError("There is no readable text in it. It may be copy-protected.")
+    return t, a, C

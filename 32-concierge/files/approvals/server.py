@@ -1,8 +1,8 @@
 """Tapestry approvals: one page for every project, with its choices kept on a volume.
 Standard library only. The page, book data and pictures live in /data/site and are
 copied in out of band (this repo is public; the books are not). See templates/approvals.yaml."""
-import base64, hashlib, hmac, json, os, re, secrets, threading, time, urllib.request
-import reader
+import base64, hashlib, hmac, json, os, re, secrets, threading, time, urllib.parse, urllib.request
+import library, reader
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 D = os.environ.get("DATA_DIR", "/data"); SITE = os.path.realpath(D + "/site"); UP = D + "/uploads"; DB = D + "/db.json"
 PIN = os.environ.get("APPROVALS_PIN", "").strip()  # unset: no sign-in
@@ -15,7 +15,7 @@ MIME = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".json
 os.makedirs(UP, exist_ok=True)
 try: STORE = json.load(open(DB))
 except FileNotFoundError: STORE = {"rev": 1, **{c: {} for c in COLL}}
-for c in COLL: STORE.setdefault(c, {})
+for c in (*COLL, "projects"): STORE.setdefault(c, {})
 for v in STORE["requests"].values():
     if v.get("status") == "drawing": v.update(status="failed", error="The page restarted while this was being drawn. Try again.")
 HEAD = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body>'
@@ -102,6 +102,7 @@ def moment(project, item, style, note):
     t += "\n\nThe reference images show how people, places and things look. Do not copy their poses, plain backgrounds or framing: compose a new, dynamic scene with everyone acting as described, sharing one light and one space. Where a reference and the description of this moment differ in clothing or condition, follow the description. Draw each named person once."
     if young: t += " Some of these may be young people: draw them at the age described, fully dressed in ordinary covering clothes, with no glamour styling."
     return t + " Show danger without gore." + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal. Landscape 3:2.", "3:2", refs
+library.begin(STORE, lambda: write(), LOCK)
 def prompt(project, item, style, book, note):
     """The picture is asked for from the book's own description, never by name."""
     if item.startswith(("sc-", "my-")): return moment(project, item, style, note)
@@ -167,10 +168,26 @@ class H(BaseHTTPRequestHandler):
         path, _, q = self.path.partition("?")
         if path == "/healthz": return self.send(200, "ok")
         if path == "/sw.js": return self.send(200, SW, "text/javascript")
+        if path.startswith("/api/worker/"):
+            if not self.lab(): return self.send(401, "Not allowed")
+            if path == "/api/worker/next": return self.js(library.take())
+            m = re.fullmatch(r"/api/worker/src/([0-9a-f]{12})/(\d{1,4})", path); f = m and library.bundle(m.group(1), int(m.group(2)))
+            if not f: return self.send(404, "Not found")
+            self.send_response(200); self.send_header("Content-Type", "application/x-tar"); self.send_header("Content-Length", str(os.path.getsize(f))); self.end_headers()
+            with open(f, "rb") as h:
+                while c := h.read(1 << 20): self.wfile.write(c)
+            os.remove(f); return
         if not self.ok(): return self.send(200, LOGIN, "text/html; charset=utf-8") if path == "/" else self.send(401, "Sign in first")
         if path == "/": return self.send(200, HEAD + SHIM.replace("__RENDER__", "true" if OR_KEY else "false") + open(SITE + "/index.html", encoding="utf-8").read(), "text/html; charset=utf-8")
         if path == "/api/all":
-            with LOCK: return self.js({"rev": STORE["rev"]} if q == f"rev={STORE['rev']}" else STORE)
+            with LOCK: S = {k: v for k, v in STORE.items() if k != "projects"}
+            with LOCK: return self.js({"rev": STORE["rev"]} if q == f"rev={STORE['rev']}" else S)
+        if path == "/data/projects.json": return self.js(library.projects())
+        m = re.fullmatch(r"/data/([a-z0-9-]{1,60})-reading\.json", path)
+        if m: d = library.reading(m.group(1)); return self.js(d) if d else self.send(404, "Not found")
+        if path == "/api/folders": code, out = library.folders(urllib.parse.unquote(urllib.parse.parse_qs(q).get("path", [""])[0])); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
+        m = re.fullmatch(r"/api/imports/([a-z0-9-]{1,60})", path)
+        if m: return self.js(library.current(m.group(1)))
         if path == "/api/models":
             try: return self.js(reader.models())
             except Exception: return self.send(502, "OpenRouter's model list didn't load.")
@@ -197,7 +214,29 @@ class H(BaseHTTPRequestHandler):
             if hmac.compare_digest(pin.encode(), PIN.encode()): return self.js({"ok": 1}, extra=(("Set-Cookie", f"tapestry={TOKEN}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax"),))
             with LOCK: FAILS.setdefault(ip, []).append(now)
             return self.send(403, "Wrong PIN")
+        if self.path == "/api/worker":
+            if not self.lab(): return self.send(401, "Not allowed")
+            b = self.body(64 << 20)
+            if b is not None: library.answer(json.loads(b)); self.js({"ok": 1})
+            return
         if not self.ok(): return self.send(401, "Sign in first")
+        m = re.fullmatch(r"/api/library/([a-z0-9-]{1,60})/order", self.path)
+        if m:
+            b = self.body(20000)
+            if b is None: return
+            try: code, out = library.order(m.group(1), [int(x) for x in json.loads(b)["order"]])
+            except (ValueError, KeyError, TypeError): code, out = 400, "That order didn't make sense."
+            return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
+        if self.path == "/api/import":
+            b = self.body(8 << 20)
+            if b is None: return
+            try: code, out = library.create(json.loads(b))
+            except (ValueError, KeyError, TypeError): code, out = 400, "Those files couldn't be added."
+            return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
+        m = re.fullmatch(r"/api/import/([0-9a-f]{12})/go", self.path)
+        if m:
+            if self.body(1000) is None: return
+            code, out = library.go(m.group(1)); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
         if self.path == "/api/read":
             b = self.body(8000)
             if b is None: return
@@ -250,7 +289,18 @@ class H(BaseHTTPRequestHandler):
             else: STORE[m.group(1)].pop(m.group(2), None)
             write()
         self.js({"ok": 1})
-    def do_PUT(self): self.change(True)
-    def do_DELETE(self): self.change(False)
-    def log_message(self, f, *a): print(self.command, self.path.split("?")[0], a[1] if len(a) > 1 else "", flush=True) if self.path != "/healthz" and not self.path.startswith(("/api/all", "/api/read/")) else None
+    def lab(self): return hmac.compare_digest(self.headers.get("X-Worker", "").encode(), library.WORKER.encode())
+    def do_PUT(self):
+        m = re.fullmatch(r"/api/import/([0-9a-f]{12})/(\d{1,5})\?at=(\d{1,11})", self.path)
+        if not m: return self.change(True)
+        if not self.ok(): return self.send(401, "Sign in first")
+        n = int(self.headers.get("Content-Length") or 0)
+        if not 0 < n <= 24 << 20: return self.send(413, "That piece is too large.")
+        code, out = library.part(m.group(1), int(m.group(2)), int(m.group(3)), self.rfile, n); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
+    def do_DELETE(self):
+        m = re.fullmatch(r"/api/library/([a-z0-9-]{1,60})(?:/(\d{1,3}))?", self.path)
+        if not m: return self.change(False)
+        if not self.ok(): return self.send(401, "Sign in first")
+        code, out = library.remove(m.group(1), m.group(2)); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
+    def log_message(self, f, *a): print(self.command, self.path.split("?")[0], a[1] if len(a) > 1 else "", flush=True) if self.path != "/healthz" and not self.path.startswith(("/api/all", "/api/read/", "/api/worker", "/api/imports/")) else None
 if __name__ == "__main__": ThreadingHTTPServer(("", int(os.environ.get("PORT", "8080"))), H).serve_forever()
