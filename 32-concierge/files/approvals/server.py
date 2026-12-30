@@ -2,6 +2,7 @@
 Standard library only. The page, book data and pictures live in /data/site and are
 copied in out of band (this repo is public; the books are not). See templates/approvals.yaml."""
 import base64, hashlib, hmac, json, os, re, secrets, threading, time, urllib.request
+import reader
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 D = os.environ.get("DATA_DIR", "/data"); SITE = os.path.realpath(D + "/site"); UP = D + "/uploads"; DB = D + "/db.json"
 PIN = os.environ.get("APPROVALS_PIN", "").strip()  # unset: no sign-in
@@ -154,6 +155,13 @@ class H(BaseHTTPRequestHandler):
         if path == "/": return self.send(200, HEAD + SHIM.replace("__RENDER__", "true" if OR_KEY else "false") + open(SITE + "/index.html", encoding="utf-8").read(), "text/html; charset=utf-8")
         if path == "/api/all":
             with LOCK: return self.js({"rev": STORE["rev"]} if q == f"rev={STORE['rev']}" else STORE)
+        if path == "/api/models":
+            try: return self.js(reader.models())
+            except Exception: return self.send(502, "OpenRouter's model list didn't load.")
+        m = re.fullmatch(r"/api/reads/([a-z0-9-]{1,60})", path)
+        if m: return self.js(reader.recent(m.group(1)))
+        m = re.fullmatch(r"/api/read/([0-9a-f]{12})", path)
+        if m: j = reader.get(m.group(1)); return self.js(j) if j else self.send(404, "Not found")
         m = re.fullmatch(r"/_blob/([0-9a-f]{32})", path)
         if m:
             f = next((m.group(1) + e for e in (".png", ".jpg", ".webp") if os.path.exists(f"{UP}/{m.group(1)}{e}")), None)
@@ -174,6 +182,12 @@ class H(BaseHTTPRequestHandler):
             with LOCK: FAILS.setdefault(ip, []).append(now)
             return self.send(403, "Wrong PIN")
         if not self.ok(): return self.send(401, "Sign in first")
+        if self.path == "/api/read":
+            b = self.body(8000)
+            if b is None: return
+            try: code, out = reader.start(json.loads(b))
+            except Exception: code, out = 400, "Pick a chapter and at least one model."
+            return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
         if self.path == "/api/render":
             b = self.body(65536)
             if b is None: return
@@ -222,5 +236,5 @@ class H(BaseHTTPRequestHandler):
         self.js({"ok": 1})
     def do_PUT(self): self.change(True)
     def do_DELETE(self): self.change(False)
-    def log_message(self, f, *a): print(self.command, self.path.split("?")[0], a[1] if len(a) > 1 else "", flush=True) if self.path != "/healthz" and not self.path.startswith("/api/all") else None
+    def log_message(self, f, *a): print(self.command, self.path.split("?")[0], a[1] if len(a) > 1 else "", flush=True) if self.path != "/healthz" and not self.path.startswith(("/api/all", "/api/read/")) else None
 if __name__ == "__main__": ThreadingHTTPServer(("", int(os.environ.get("PORT", "8080"))), H).serve_forever()
