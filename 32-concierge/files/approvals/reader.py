@@ -91,22 +91,85 @@ def run(job, P, label):
     except Exception as x: print("read", job["id"], repr(x)[:200], flush=True); job.update(state="failed", error="Something went wrong while combining the answers. Try again.")
     finally:
         with open(f"{DIR}/{job['id']}.json", "w") as f: json.dump(job, f)
-def start(r):
-    """Returns (code, answer)."""
+QF = os.path.dirname(DIR) + "/queue.json"; CV = threading.Condition(); Q = {"items": [], "count": {}, "paused": ""}; LAST = {}; ROW = [0]
+def index():
+    """The newest finished reading of every chapter, so the page can show what's been read."""
+    L = {}
+    for f in os.listdir(DIR):
+        try: j = json.load(open(f"{DIR}/{f}"))
+        except Exception: continue
+        note(j, L)
+    LAST.clear(); LAST.update(L)
+def note(j, L):
+    k = (j["project"], str(j["book"]), j["chapter"]); o = L.get(k, {})
+    if j["state"] == "done":
+        if j["at"] >= o.get("at", ""): L[k] = {"run": j["id"], "at": j["at"], "kept": sum(f.get("verdict") == "good" for f in j["facts"])}
+    elif not o.get("run"): L[k] = {"failed": j.get("error") or "It didn't finish."}
+def save():
+    with open(QF + ".tmp", "w") as f: json.dump(Q, f)
+    os.replace(QF + ".tmp", QF)
+def active(project): return any(x["project"] == project for x in Q["items"])
+def add(r):
+    """Puts chapters in the queue. -> (code, answer)"""
     if not KEY: return 503, "Reading isn't set up here."
-    project, book, ch = (str(r.get(k) or "") for k in ("project", "book", "chapter")); ms = list(dict.fromkeys(str(m) for m in r.get("models") or [])); judge = str(r.get("judge") or "openai/gpt-6.2-sol")
-    if not (re.fullmatch(r"[a-z0-9-]{1,60}", project) and re.fullmatch(r"\d{1,2}", book)) or not all(ID.fullmatch(m) for m in ms + [judge]): return 400, "Pick a chapter and at least one model."
+    project = str(r.get("project") or ""); ms = list(dict.fromkeys(str(m) for m in r.get("models") or [])); judge = str(r.get("judge") or "openai/gpt-6.2-sol"); d = library.reading(project)
+    if not d or not all(ID.fullmatch(m) for m in ms + [judge]): return 400, "Pick at least one chapter and one model."
     if not 1 <= len(ms) <= 12: return 400, "Pick between 1 and 12 models."
-    try: C = library.text(project, book)[ch]
-    except Exception: return 400, "That chapter isn't loaded."
-    try: have = {m["id"]: m for m in models()}
-    except Exception: have = {}
-    n = sum(len(x.split()) for x in C["paragraphs"].values()); bad = [have[m]["name"] for m in ms if m in have and not fits(have[m], n)]
-    if bad: return 400, f"That chapter is too long for {', '.join(bad)}."
-    with LOCK:
-        if sum(j["state"] not in ("done", "failed") for j in JOBS.values()) >= 2: return 409, "Two readings are already running. Wait for one to finish."
-        job = {"id": secrets.token_hex(6), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "t": time.time(), "project": project, "book": book, "chapter": ch, "state": "reading", "models": [{"id": m, "state": "waiting", "seen": 0} for m in ms], "judge": {"id": judge}, "facts": []}; JOBS[job["id"]] = job
-    threading.Thread(target=run, args=(job, C["paragraphs"], C["label"]), daemon=True).start(); return 202, {"id": job["id"]}
+    have = {(b, c["id"]) for b, C in d["chapters"].items() for c in C}; W = [w for w in dict.fromkeys((str(b), str(c)) for b, c in r.get("picks") or []) if w in have]
+    if not W: return 400, "Pick at least one chapter."
+    with CV:
+        if not active(project): Q["count"][project] = {"total": 0, "done": 0, "failed": 0}
+        now = {(x["book"], x["chapter"]) for x in Q["items"] if x["project"] == project}; new = [{"id": secrets.token_hex(6), "project": project, "book": b, "chapter": c, "models": ms, "judge": judge, "state": "waiting"} for b, c in W if (b, c) not in now]
+        Q["count"][project]["total"] += len(new); Q["items"] = new + Q["items"] if len(new) == 1 else Q["items"] + new; Q["paused"] = ""; ROW[0] = 0; save(); CV.notify_all()
+    return 202, {"added": len(new), "already": len(W) - len(new)}
+def stop(project):
+    """Drops everything still waiting. Chapters being read right now finish."""
+    with CV:
+        n = len(Q["items"]); Q["items"] = [x for x in Q["items"] if x["project"] != project or x["state"] == "reading"]; n -= len(Q["items"])
+        if project in Q["count"]: Q["count"][project]["total"] -= n
+        save()
+    return 200, {"dropped": n}
+def resume():
+    with CV: Q["paused"] = ""; ROW[0] = 0; save(); CV.notify_all()
+    return 200, {"ok": 1}
+def queue(project):
+    with CV:
+        L = {}
+        for (p, b, c), v in LAST.items():
+            if p == project: L.setdefault(b, {})[c] = v
+        return {"items": [{k: x.get(k) for k in ("book", "chapter", "state", "run")} for x in Q["items"] if x["project"] == project], "count": Q["count"].get(project), "paused": Q["paused"], "last": L}
+def worker():
+    while True:
+        with CV:
+            CV.wait_for(lambda: not Q["paused"] and any(x["state"] == "waiting" for x in Q["items"])); x = next(x for x in Q["items"] if x["state"] == "waiting"); x["state"] = "reading"; save()
+        job = {"id": secrets.token_hex(6), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "t": time.time(), "project": x["project"], "book": x["book"], "chapter": x["chapter"], "state": "reading", "models": [], "judge": {"id": x["judge"]}, "facts": []}; provider = False
+        try:
+            C = library.text(x["project"], x["book"])[x["chapter"]]
+            try: have = {m["id"]: m for m in models()}
+            except Exception: have = {}
+            n = sum(len(p.split()) for p in C["paragraphs"].values()); job["models"] = [{"id": m, "state": "waiting", "seen": 0} for m in x["models"] if m not in have or fits(have[m], n)]
+            if not job["models"]: job.update(state="failed", error="The chapter is too long for every chosen model."); json.dump(job, open(f"{DIR}/{job['id']}.json", "w"))
+            else: JOBS[job["id"]] = job; x["run"] = job["id"]; run(job, C["paragraphs"], C["label"]); provider = all(m["state"] == "failed" for m in job["models"])
+        except Exception as e: print("queue", x["project"], x["book"], x["chapter"], repr(e)[:200], flush=True); job.update(state="failed", error="That chapter couldn't be loaded.")
+        with CV:
+            JOBS.pop(job["id"], None); note(job, LAST); Q["items"] = [y for y in Q["items"] if y["id"] != x["id"]]; c = Q["count"].get(x["project"])
+            if c: c["done" if job["state"] == "done" else "failed"] += 1
+            ROW[0] = ROW[0] + 1 if provider else 0
+            if ROW[0] >= 4 and Q["items"] and not Q["paused"]: Q["paused"] = "Four chapters in a row got no answer from any model: " + (job["models"][0].get("error") or "no reason given")
+            save(); CV.notify_all()
+def forget(project):
+    """Clears a deleted project's readings."""
+    for f in os.listdir(DIR):
+        try:
+            if json.load(open(f"{DIR}/{f}"))["project"] == project: os.remove(f"{DIR}/{f}")
+        except Exception: pass
+    index()
+def begin():
+    index()
+    try: Q.update(json.load(open(QF)))
+    except Exception: pass
+    for x in Q["items"]: x["state"] = "waiting"; x.pop("run", None)
+    for _ in range(4): threading.Thread(target=worker, daemon=True).start()
 def get(i):
     if i in JOBS: return {**JOBS[i], "now": time.time()}
     try: return json.load(open(f"{DIR}/{i}.json"))
@@ -127,6 +190,7 @@ def renumber(project, to):
             b = to[j["book"]]; JOBS.pop(j["id"], None)
             if b is None: os.remove(f"{DIR}/{f}")
             elif b != j["book"]: j["book"] = b; json.dump(j, open(f"{DIR}/{f}", "w"))
+    index()
 def limits(m):
     """What OpenRouter publishes: room for text, room for the answer, and whether it thinks first."""
     t = m.get("top_provider") or {}; g = m.get("reasoning") or {}; ctx = min(x for x in (m.get("context_length"), t.get("context_length"), 10**9) if x)

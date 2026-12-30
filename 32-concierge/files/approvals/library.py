@@ -141,10 +141,13 @@ def remove(pid, n):
     p = find(pid)
     if not p or (n and int(n) not in p["added"]): return 404, "Only books added on this page can be removed."
     if any(j["project"] == pid and j["state"] in ("sorting", "reading") for j in JOBS.values()): return 409, "Books are still being read into this project. Wait for that to finish."
+    if reading_now(pid): return 409, BUSY
     if n: return arrange(pid, p, [x for x in p["added"] if x != int(n)])
     if pid not in STORE["projects"]: return 400, "Only projects made on this page can be deleted."
     with LOCK: del STORE["projects"][pid]; WRITE()
-    shutil.rmtree(f"{BOOKS}/{pid}", True); return 200, {"ok": 1}
+    import reader; reader.forget(pid); shutil.rmtree(f"{BOOKS}/{pid}", True); return 200, {"ok": 1}
+def reading_now(pid): import reader; return reader.active(pid)
+BUSY = "Chapters from this project are being read. Stop the queue or let it finish first."
 def arrange(pid, p, want):
     """Puts the added books in this order (numbers as shown on the page); any left out are removed."""
     with CV:
@@ -159,6 +162,7 @@ def order(pid, want):
     p = find(pid)
     if not p or sorted(want) != p["added"]: return 409, "The books changed since this page loaded. Reload and try again."
     if any(j["project"] == pid and j["state"] in ("sorting", "reading") for j in JOBS.values()): return 409, "Books are still being read into this project. Set the order once that finishes."
+    if reading_now(pid): return 409, BUSY
     return arrange(pid, p, want)
 def current(pid): L = [j for j in JOBS.values() if j["project"] == pid and j["state"] != "uploading"]; return show(max(L, key=lambda j: j["at"])) if L else {}
 def begin(store, write, lock):
