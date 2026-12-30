@@ -116,12 +116,13 @@ def plain(path):
         x = re.sub(r"\s+", " ", x).strip()
         if x: B.append(("h" if re.match(r"#{1,3} ", x) else "p", re.sub(r"^#+\s*", "", x)))
     return m.group(1).strip() if m else "", w.group(1).strip() if w else "", B
+NUM = re.compile(r"((?=[IVXLC])(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})|\d{1,3})(?:[.:]\s*|\s+(?=[A-Z\"“‘])|$)(?:[A-Z\"“‘].{0,70})?$")
 def chapters(B):
     """blocks -> {ch01: {label, paragraphs}}. Contents entries first, then 'Chapter N' lines, then headings, then even parts."""
     words = lambda P: sum(len(x.split()) for x in P)
-    def cut(test):
+    def cut(test, num=False):
         S = []
-        for k, t in B:
+        for k, t in (marked if num else B):
             if test(k, t): S.append([t.strip(" *#"), []])
             elif S: S[-1][1].append(t)
         T = []
@@ -137,8 +138,17 @@ def chapters(B):
             if not SKIP.match(l) and words(P) >= 150: out.append((l[:90], P))
         return out
     total = words([t for k, t in B if k != "s"]); best = []
-    for test in (lambda k, t: k == "s", lambda k, t: k != "s" and len(t) < 110 and HEAD.match(t) and (k == "h" or len(t.split()) < 12), lambda k, t: k == "h"):
-        C = cut(test)
+    def number(t):
+        m = NUM.match(t.strip()) if len(t) < 80 else None
+        if not m or t.strip()[-1] in ",;": return 0
+        x = m.group(1); v = dict(I=1, V=5, X=10, L=50, C=100); return int(x) if x.isdigit() else sum(-v[c] if i + 1 < len(x) and v[x[i + 1]] > v[c] else v[c] for i, c in enumerate(x))
+    want = 1; run = set()   # bare numbers count as headings only when they go up one at a time
+    for i, (k, t) in enumerate(B):
+        n = number(t)
+        if n and n in (want, 1): run.add(i); want = n + 1
+    marked = [("n" if i in run and k != "s" else k, t) for i, (k, t) in enumerate(B)]
+    for num, test in enumerate((lambda k, t: k == "s", lambda k, t: k != "s" and len(t) < 110 and HEAD.match(t) and (k == "h" or len(t.split()) < 12), lambda k, t: k == "h", lambda k, t: k == "n")):
+        C = cut(test, num == 3)
         if len(C) >= 3 and words([x for _, P in C for x in P]) > .75 * total and total / len(C) < 25000: best = C; break
     if not best:
         P = [t for k, t in B if k == "p"]; best = []; cur = []

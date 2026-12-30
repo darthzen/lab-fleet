@@ -75,7 +75,8 @@ def run(job, P, label):
         job["state"] = "merging"; names = collections.defaultdict(collections.Counter); F = merge(found, names)
         for f in F: f["who"] = max(names[f["who"]].items(), key=lambda x: (x[1], len(x[0])))[0]
         job["facts"] = F
-        if not F: job.update(state="failed", error="None of the models returned anything usable.", secs=round(time.time() - t0, 1)); return
+        if not F and all(m["state"] == "failed" for m in job["models"]): job.update(state="failed", error="None of the models answered: " + (job["models"][0].get("error") or "no reason given"), secs=round(time.time() - t0, 1)); return
+        if not F: job.update(state="done", secs=round(time.time() - t0, 1)); return   # some chapters describe nobody
         job["state"] = "checking"; ids = list(P); pos = {p: i for i, p in enumerate(ids)}; t1 = time.time(); J = job["judge"]; J["usd"] = 0; J["tokens"] = 0
         def grade(ix, again=True):
             seen = sorted({q for i in ix for q in ids[max(0, pos[F[i]["p"]] - 2):pos[F[i]["p"]] + 1]}, key=pos.get)
@@ -120,13 +121,14 @@ def add(r):
     with CV:
         if not active(project): Q["count"][project] = {"total": 0, "done": 0, "failed": 0}
         now = {(x["book"], x["chapter"]) for x in Q["items"] if x["project"] == project}; new = [{"id": secrets.token_hex(6), "project": project, "book": b, "chapter": c, "models": ms, "judge": judge, "state": "waiting"} for b, c in W if (b, c) not in now]
-        Q["count"][project]["total"] += len(new); Q["items"] = new + Q["items"] if len(new) == 1 else Q["items"] + new; Q["paused"] = ""; ROW[0] = 0; save(); CV.notify_all()
+        Q["count"][project]["total"] += len(new); Q["items"] = new + Q["items"] if len(new) == 1 else Q["items"] + new; Q["paused"] = ""; ROW[0] = 0; T = Q.setdefault("then", []); T.append(project) if r.get("then") and project not in T else T.remove(project) if not r.get("then") and project in T else None; save(); CV.notify_all()
     return 202, {"added": len(new), "already": len(W) - len(new)}
 def stop(project):
     """Drops everything still waiting. Chapters being read right now finish."""
     with CV:
         n = len(Q["items"]); Q["items"] = [x for x in Q["items"] if x["project"] != project or x["state"] == "reading"]; n -= len(Q["items"])
         if project in Q["count"]: Q["count"][project]["total"] -= n
+        if project in Q.get("then", []): Q["then"].remove(project)
         save()
     return 200, {"dropped": n}
 def resume():
@@ -137,7 +139,7 @@ def queue(project):
         L = {}
         for (p, b, c), v in LAST.items():
             if p == project: L.setdefault(b, {})[c] = v
-        return {"items": [{k: x.get(k) for k in ("book", "chapter", "state", "run")} for x in Q["items"] if x["project"] == project], "count": Q["count"].get(project), "paused": Q["paused"], "last": L}
+        return {"items": [{k: x.get(k) for k in ("book", "chapter", "state", "run")} for x in Q["items"] if x["project"] == project], "count": Q["count"].get(project), "paused": Q["paused"], "then": project in Q.get("then", []), "last": L}
 def worker():
     while True:
         with CV:
@@ -156,7 +158,10 @@ def worker():
             if c: c["done" if job["state"] == "done" else "failed"] += 1
             ROW[0] = ROW[0] + 1 if provider else 0
             if ROW[0] >= 4 and Q["items"] and not Q["paused"]: Q["paused"] = "Four chapters in a row got no answer from any model: " + (job["models"][0].get("error") or "no reason given")
+            go = x["project"] in Q.get("then", []) and not active(x["project"])
+            if go: Q["then"].remove(x["project"])
             save(); CV.notify_all()
+        if go: import builder; builder.start(x["project"])
 def forget(project):
     """Clears a deleted project's readings."""
     for f in os.listdir(DIR):
