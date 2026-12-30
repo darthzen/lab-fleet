@@ -2,7 +2,7 @@
 Standard library only. The page, book data and pictures live in /data/site and are
 copied in out of band (this repo is public; the books are not). See templates/approvals.yaml."""
 import base64, hashlib, hmac, json, os, re, secrets, threading, time, urllib.parse, urllib.request
-import library, reader
+import builder, library, reader
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 D = os.environ.get("DATA_DIR", "/data"); SITE = os.path.realpath(D + "/site"); UP = D + "/uploads"; DB = D + "/db.json"
 PIN = os.environ.get("APPROVALS_PIN", "").strip()  # unset: no sign-in
@@ -47,7 +47,7 @@ def write():
     os.replace(tmp, DB)
 CACHE = {}
 def data(path):
-    f = f"{SITE}/{path}"; t = os.path.getmtime(f)
+    f = builder.path(path); t = os.path.getmtime(f)
     if CACHE.get(f, (0,))[0] != t: CACHE[f] = (t, json.load(open(f, encoding="utf-8")))
     return CACHE[f][1]
 def picture(project, style, it, book):
@@ -63,6 +63,19 @@ def picture(project, style, it, book):
 def outfits(project):
     try: return data(f"data/{project}-outfits.json")
     except FileNotFoundError: return {}
+def places(project):
+    try: return data(f"data/{project}-places.json")
+    except FileNotFoundError: return {}
+def said(books, first="", cap=26):
+    """The lasting, cited facts about a place or object, from the asked-for book first."""
+    out = []
+    for n in sorted(books, key=lambda n: (n != first, int(n))): out += [l["text"] for l in books[n].get("looks", []) if not l.get("moment") and l["text"] not in out]
+    return ("\n\nFacts from the text, follow every one:\n- " + "\n- ".join(out[:cap])) if out else ""
+def inner(project, item, style, note):
+    """A place inside a larger one, matching the larger one's picture when there is one."""
+    i, o = next((i, o) for i, L in places(project).items() for o in L if o["id"] == item); it = next(x for x in data(f"data/{project}.json") if x["id"] == i); f = picture(project, style, it, o["books"][0]); own = data("prompts/locked.json").get(project, {}).get(style) or data("prompts/styles.json")[style]
+    t = f"Create one finished book illustration.\n\nART STYLE: {own}\n\nPLACE: {o['look']}{said(o.get('says') or {})}\n\nThis place is inside a larger one, {it['name']}: {it['look'][:400]}" + ("\n\nReference image 1 shows the larger place from outside or as a whole. Use it only so that materials, colours and the feel of the world match. Do not repeat its view: draw the smaller place described above, seen from within it." if f else "\n\nDraw the smaller place, seen from within it, not the larger one.")
+    return t + "\n\nShow only the place itself: no people, no creatures. Keep anything not described plain." + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal.", "3:2", [f] if f else []
 def outfit(project, item, style, note):
     """The same person as in their main picture, wearing one of their outfits."""
     c, o = next((c, o) for c, L in outfits(project).items() for o in L if o["id"] == item)
@@ -94,7 +107,11 @@ def moment(project, item, style, note):
         if o and not here: look = [t for t in look] + ["wearing: " + o["look"]]
         lines.append((ref({**worn, "name": name}, "the character, in the outfit they wear here,") if worn else ref(it, "the character") if it else f"There is no reference image of {name}.") + " Keep the same face, hair, build and age as the reference where there is one. In this moment: " + "; ".join(look)[:1500])
     L = items.get(s.get("location") or "")
-    if L: lines.append(ref(L, "the place") + " " + L["look"][:500])
+    if L:
+        Q = places(project).get(L["id"], []); w = s.get("spot"); o = next((o for o in Q if o["id"] == w), None) or (None if w == "none" else next((o for o in Q if item in o["scenes"]), None))
+        if o and picture(project, style, o, book): lines.append(ref({**o, "name": f"{o['name']}, inside {L['name']}"}, "the place where this happens,") + " " + o["look"][:500])
+        elif o: lines.append(ref(L, "the larger place") + f" The moment happens in one part of it, {o['name']}: {o['look'][:500]} Show that part, and use the reference only to match materials and colours.")
+        else: lines.append(ref(L, "the place") + " " + L["look"][:500])
     for o in list(s.get("objects") or [])[:4]:
         if o in items: lines.append(ref(items[o], "the object") + " " + items[o]["look"][:400])
     own = data("prompts/locked.json").get(project, {}).get(style) or data("prompts/styles.json")[style]
@@ -103,34 +120,35 @@ def moment(project, item, style, note):
     if young: t += " Some of these may be young people: draw them at the age described, fully dressed in ordinary covering clothes, with no glamour styling."
     return t + " Show danger without gore." + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal. Landscape 3:2.", "3:2", refs
 library.begin(STORE, lambda: write(), LOCK)
-reader.begin()
+reader.begin(); builder.begin()
 def prompt(project, item, style, book, note):
     """The picture is asked for from the book's own description, never by name."""
     if item.startswith(("sc-", "my-")): return moment(project, item, style, note)
     if item.startswith("of-"): return outfit(project, item, style, note)
+    if item.startswith("pl-"): return inner(project, item, style, note)
     if item == "_style":
-        scene = next(p for p in json.load(open(f"{SITE}/data/projects.json", encoding="utf-8")) if p["id"] == project)["scene"]
+        scene = library.find(project)["scene"]
         return f"Create one finished book illustration.\n\nART STYLE, MOST IMPORTANT: {json.load(open(f'{SITE}/prompts/styles.json', encoding='utf-8'))[style]}\n\nSCENE: {scene}\n\nIf the style limits colour or detail, the style wins. No text, lettering, signature or seal.", "3:2"
-    it = next(x for x in json.load(open(f"{SITE}/data/{project}.json", encoding="utf-8")) if x["id"] == item)
+    it = next(x for x in data(f"data/{project}.json") if x["id"] == item)
     st = json.load(open(f"{SITE}/prompts/styles.json", encoding="utf-8"))[style]; own = json.load(open(f"{SITE}/prompts/locked.json", encoding="utf-8")).get(project, {}).get(style)
     if it["type"] == "character":
         b = it["books"].get(book) or next(iter(it["books"].values())); seen = b["looks"] + [c for c in b["changes"]]
         look = "\n".join("- " + l["text"] for l in b["looks"][:30]) or "\n".join("- " + l["text"] for l in seen[:10])
         if not look: raise ValueError("no description")
-        what = "CHARACTER, described only by these facts from the book:\n" + look + "\n\nOne full-length figure, three-quarter front view, standing naturally, on a quiet plain ground in the same art style. Follow every fact. Where two outfits or states conflict, use the first listed. Keep anything not described plain."
+        what = "CHARACTER, described only by these facts from the book:\n" + look + ("\n\nThese facts are about a whole people or kind of creature: draw ONE typical member." if it.get("group") else "") + "\n\nOne full-length figure, three-quarter front view, standing naturally, on a quiet plain ground in the same art style. Follow every fact. Where two outfits or states conflict, use the first listed. Keep anything not described plain."
         if it.get("age") != "adult": what += " This may be a young person: draw them at the age described, in ordinary, fully covering clothes as described, with a neutral natural pose and no glamour styling."
         ar = "3:4"
-    elif it["type"] == "location": what = "PLACE: " + it["look"] + "\n\nShow only the place itself: no people, no creatures. Keep anything not described plain."; ar = "3:2"
-    else: what = "OBJECT: " + it["look"] + "\n\nShow this one object alone, whole and clear, on a quiet plain ground in the same art style. No people."; ar = "1:1"
+    elif it["type"] == "location": what = "PLACE: " + it["look"] + said(it["books"], book) + "\n\nShow only the place itself: no people, no creatures. Keep anything not described plain."; ar = "3:2"
+    else: what = "OBJECT: " + it["look"] + said(it["books"], book) + "\n\nShow this one object alone, whole and clear, on a quiet plain ground in the same art style. No people."; ar = "1:1"
     return f"Create one finished book illustration.\n\nART STYLE: {own or st}\n\n{what}" + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal.", ar
 SLOTS = threading.Semaphore(6); BIG = threading.Semaphore(3); MADE = []
-def render(k, project, item, style, book, text, ar, refs=()):
+def render(k, project, item, style, book, text, ar, refs=(), size="1K"):
     err = "The image model didn't return a picture. Try again."
     with BIG if refs else SLOTS:
         say = [{"type": "text", "text": text}] + [{"type": "image_url", "image_url": {"url": f"data:{MIME[os.path.splitext(f)[1]]};base64," + base64.b64encode(open(f, "rb").read()).decode()}} for f in refs] if refs else text
         for _ in range(3):
             try:
-                q = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=json.dumps({"model": MODEL, "messages": [{"role": "user", "content": say}], "modalities": ["image", "text"], "image_config": {"aspect_ratio": ar}}).encode(), headers={"Authorization": "Bearer " + OR_KEY, "Content-Type": "application/json"})
+                q = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=json.dumps({"model": MODEL, "messages": [{"role": "user", "content": say}], "modalities": ["image", "text"], "image_config": {"aspect_ratio": ar, "image_size": size}}).encode(), headers={"Authorization": "Bearer " + OR_KEY, "Content-Type": "application/json"})
                 m = json.load(urllib.request.urlopen(q, timeout=180))["choices"][0]["message"]
                 if not m.get("images"): err = "The image model declined: " + (m.get("content") or "no reason given")[:200]; continue
                 b = base64.b64decode(m["images"][0]["image_url"]["url"].split(",", 1)[1]); e = kind(b)
@@ -138,8 +156,9 @@ def render(k, project, item, style, book, text, ar, refs=()):
                 i = secrets.token_hex(16)
                 with open(f"{UP}/{i}{e}", "wb") as f: f.write(b)
                 with LOCK:
-                    STORE["pics"][f"{item}-{i}"] = {"project": project, "style": style, "item": item, "asset": i, "book": book, "made": MODEL, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+                    STORE["pics"][f"{item}-{i}"] = {"project": project, "style": style, "item": item, "asset": i, "book": book, "made": MODEL, "size": size, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
                     STORE["requests"].pop(k, None); write()
+                if len(b) > 2 << 20: library.push({"do": "small", "pic": i})
                 return
             except Exception as x: print("render", k, type(x).__name__, getattr(x, "code", ""), flush=True); time.sleep(5)
     with LOCK: STORE["requests"][k] = {"project": project, "style": style, "item": item, "status": "failed", "error": err}; write()
@@ -172,6 +191,8 @@ class H(BaseHTTPRequestHandler):
         if path.startswith("/api/worker/"):
             if not self.lab(): return self.send(401, "Not allowed")
             if path == "/api/worker/next": return self.js(library.take())
+            m = re.fullmatch(r"/api/worker/pic/([0-9a-f]{32})", path)
+            if m: f = next((m.group(1) + e for e in (".png", ".jpg", ".webp") if os.path.exists(f"{UP}/{m.group(1)}{e}")), None); return self.file(UP, f) if f else self.send(404, "Not found")
             m = re.fullmatch(r"/api/worker/src/([0-9a-f]{12})/(\d{1,4})", path); f = m and library.bundle(m.group(1), int(m.group(2)))
             if not f: return self.send(404, "Not found")
             self.send_response(200); self.send_header("Content-Type", "application/x-tar"); self.send_header("Content-Length", str(os.path.getsize(f))); self.end_headers()
@@ -200,8 +221,13 @@ class H(BaseHTTPRequestHandler):
         if m: j = reader.get(m.group(1)); return self.js(j) if j else self.send(404, "Not found")
         m = re.fullmatch(r"/_blob/([0-9a-f]{32})", path)
         if m:
+            if q == "s" and os.path.exists(f"{UP}/{m.group(1)}.s.jpg"): return self.file(UP, m.group(1) + ".s.jpg")
             f = next((m.group(1) + e for e in (".png", ".jpg", ".webp") if os.path.exists(f"{UP}/{m.group(1)}{e}")), None)
             return self.file(UP, f) if f else self.send(404, "Not found")
+        m = re.fullmatch(r"/api/build/([a-z0-9-]{1,60})", path)
+        if m: return self.js(builder.status(m.group(1)))
+        m = re.fullmatch(r"/data/([a-z0-9-]{1,70})\.json", path); f = m and builder.path(path[1:])
+        if f and f.startswith(builder.OUT) and os.path.exists(f): return self.file(builder.OUT, os.path.relpath(f, builder.OUT))
         m = re.fullmatch(r"/((?:data|img|art|samples)/[A-Za-z0-9_/.-]+)", path)
         return self.file(SITE, m.group(1)) if m else self.send(404, "Not found")
     def do_POST(self):
@@ -220,7 +246,11 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/worker":
             if not self.lab(): return self.send(401, "Not allowed")
             b = self.body(64 << 20)
-            if b is not None: library.answer(json.loads(b)); self.js({"ok": 1})
+            if b is not None:
+                r = json.loads(b)
+                if r.get("do") == "small" and re.fullmatch(r"[0-9a-f]{32}", str(r.get("id"))): t = base64.b64decode(r["jpg"]); open(f"{UP}/{r['id']}.s.jpg", "wb").write(t) if t[:2] == b"\xff\xd8" else None
+                else: library.answer(r)
+                self.js({"ok": 1})
             return
         if not self.ok(): return self.send(401, "Sign in first")
         m = re.fullmatch(r"/api/library/([a-z0-9-]{1,60})/order", self.path)
@@ -246,6 +276,10 @@ class H(BaseHTTPRequestHandler):
             try: code, out = reader.add(json.loads(b))
             except (ValueError, KeyError, TypeError): code, out = 400, "Pick at least one chapter and one model."
             return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
+        m = re.fullmatch(r"/api/build/([a-z0-9-]{1,60})(/stop)?", self.path)
+        if m:
+            if self.body(1000) is None: return
+            code, out = builder.stop(m.group(1)) if m.group(2) else builder.start(m.group(1)); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
         m = re.fullmatch(r"/api/queue/([a-z0-9-]{1,60})/(stop|go)", self.path)
         if m:
             if self.body(1000) is None: return
@@ -257,7 +291,7 @@ class H(BaseHTTPRequestHandler):
             if not OR_KEY: return self.send(503, "Drawing isn't set up here.")
             try:
                 r = json.loads(b); project, style, note = (str(r.get(x) or "") for x in ("project", "style", "note"))
-                want = [(str(x["item"]), str(x.get("book") or "")) for x in (r["items"] if "items" in r else [r])][:300]
+                size = r.get("size") if r.get("size") in ("1K", "2K", "4K") else "1K"; want = [(str(x["item"]), str(x.get("book") or "")) for x in (r["items"] if "items" in r else [r])][:300]
                 assert want and re.fullmatch(r"[a-z0-9-]{1,60}", project)
             except Exception: return self.send(400, "That one can't be drawn yet.")
             jobs = []; now = time.time()
@@ -272,7 +306,7 @@ class H(BaseHTTPRequestHandler):
                 if DAILY and len(MADE) + len(jobs) > DAILY: return self.send(429, f"That would pass the limit of {DAILY} pictures a day set for this page.")
                 for x in jobs: MADE.append(now); STORE["requests"][x[0]] = {"project": project, "style": style, "item": x[2], "status": "drawing", "at": now}
                 write()
-            for x in jobs: threading.Thread(target=render, args=x, daemon=True).start()
+            for x in jobs: threading.Thread(target=render, args=x, kwargs={"size": size if x[2].startswith(("sc-", "my-")) else "1K"}, daemon=True).start()
             return self.js({"ok": len(jobs)}, 202)
         if self.path != "/api/upload": return self.send(404, "Not found")
         b = self.body(32 << 20)
@@ -310,5 +344,5 @@ class H(BaseHTTPRequestHandler):
         if not m: return self.change(False)
         if not self.ok(): return self.send(401, "Sign in first")
         code, out = library.remove(m.group(1), m.group(2)); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
-    def log_message(self, f, *a): print(self.command, self.path.split("?")[0], a[1] if len(a) > 1 else "", flush=True) if self.path != "/healthz" and not self.path.startswith(("/api/all", "/api/read/", "/api/queue/", "/api/worker", "/api/imports/")) else None
+    def log_message(self, f, *a): print(self.command, self.path.split("?")[0], a[1] if len(a) > 1 else "", flush=True) if self.path != "/healthz" and not self.path.startswith(("/api/all", "/api/read/", "/api/queue/", "/api/build/", "/api/worker", "/api/imports/")) else None
 if __name__ == "__main__": ThreadingHTTPServer(("", int(os.environ.get("PORT", "8080"))), H).serve_forever()

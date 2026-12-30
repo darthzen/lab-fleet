@@ -19,6 +19,9 @@ def mine(pid):
 def added(pid): return [load(f"{BOOKS}/{pid}/{n}.json") for n in mine(pid)]
 def projects():
     L = static(); have = {p["id"] for p in L}; L += [{"id": k, "name": v["name"], "author": v.get("author", ""), "ready": False, "books": [], "own": True} for k, v in sorted(STORE["projects"].items(), key=lambda x: x[1]["made"]) if k not in have]
+    for p in L:
+        p["static"] = bool(p.get("ready")); m = load(f"{D}/built/{p['id']}/meta.json")
+        if m: p["ready"] = True; p.update({k: m[k] for k in ("scene", "recommended", "why") if m.get(k)})
     for p in L: b = [x["title"] for x in added(p["id"])]; p["added"] = [len(p["books"]) + i + 1 for i in range(len(b))]; p["books"] = p["books"] + b
     return L
 def find(pid): return next((p for p in projects() if p["id"] == pid), None)
@@ -35,7 +38,8 @@ def reading(pid):
     if fresh: c = load(f"{SITE}/data/cradle-reading.json"); d = {**{k: c[k] for k in ("models", "facts", "start")}, "chapters": {}, "first": "", "steps": [], "note": "These scores were recorded on Cradle, book one. Run a chapter below to see how a mix does here."}
     for n, b in zip(p["added"], added(pid)): d["chapters"][str(n)] = [{"id": i, "label": c["label"], "words": sum(len(x.split()) for x in c["paragraphs"].values())} for i, c in b["chapters"].items()]
     if d["chapters"] and not d["first"]: d["first"] = next(iter(d["chapters"].values()))[0]["id"]
-    if not p["ready"]: C = [c for b in d["chapters"].values() for c in b]; k = len(d["chapters"]); w = sum(c["words"] for c in C); d["steps"] = [{"n": str(k), "t": "book" if k == 1 else "books turned into text"}, {"n": str(len(C)), "t": "chapters"}, {"n": f"{round(w, -3) if w > 2000 else w:,}", "t": "words, roughly"}] if k else []
+    if not p["static"]: C = [c for b in d["chapters"].values() for c in b]; k = len(d["chapters"]); w = sum(c["words"] for c in C); d["steps"] = [{"n": str(k), "t": "book" if k == 1 else "books turned into text"}, {"n": str(len(C)), "t": "chapters"}, {"n": f"{round(w, -3) if w > 2000 else w:,}", "t": "words, roughly"}] if k else []
+    if not p["static"] and p["ready"]: m = load(f"{D}/built/{pid}/meta.json")["counts"]; d["steps"] += [{"n": str(m[k]), "t": t} for k, t in (("character", "people worth drawing"), ("location", "places"), ("object", "key objects"), ("scene", "scenes, each with a moment to draw"))]
     return d
 def show(j): return {**{k: j[k] for k in ("id", "project", "state", "skipped", "error", "at")}, "books": [{k: b.get(k) for k in ("title", "kind", "state", "done", "total", "chapters", "words", "error")} for b in j["books"]], "worker": time.time() - SEEN[0] < 60}
 def keep(j): dump(f"{IN}/{j['id']}/job.json", {k: v for k, v in j.items() if k != "lock"})
@@ -46,7 +50,8 @@ def create(r):
     if shutil.disk_usage(D).free < sum(f["size"] for f in F) * 2.2 + (200 << 20): return 507, "There isn't enough room on the server for that."
     if name:
         base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "project"; have = {p["id"] for p in projects()}; pid = base; n = 2
-        while pid in have or pid in ("new",): pid = f"{base}-{n}"; n += 1
+        if re.search(r"-(scenes|outfits|places|reading)$", pid): pid = base = pid + "-books"
+        while pid in have or pid in ("new", "styles", "projects", "locked"): pid = f"{base}-{n}"; n += 1
         with LOCK: STORE["projects"][pid] = {"name": name, "author": str(r.get("author") or "").strip()[:80], "made": time.time()}; WRITE()
     elif not find(pid): return 400, "Pick a project or name a new one."
     if not F and not folder: return (201, {"project": pid}) if name else (400, "Choose some books to add.")
@@ -144,10 +149,18 @@ def remove(pid, n):
     if reading_now(pid): return 409, BUSY
     if n: return arrange(pid, p, [x for x in p["added"] if x != int(n)])
     if pid not in STORE["projects"]: return 400, "Only projects made on this page can be deleted."
-    with LOCK: del STORE["projects"][pid]; WRITE()
+    import builder; builder.forget(pid)
+    with LOCK:
+        del STORE["projects"][pid]
+        for c in ("pics", "requests", "scenes", "decisions", "state"):   # its pictures and choices go with it
+            for k, v in list(STORE[c].items()):
+                if (v.get("project") == pid) or k == pid or k.startswith(pid + "~"):
+                    if c == "pics" and re.fullmatch(r"[0-9a-f]{32}", str(v.get("asset"))): [os.remove(f"{D}/uploads/{f}") for f in (v["asset"] + e for e in (".png", ".jpg", ".webp", ".s.jpg")) if os.path.exists(f"{D}/uploads/{f}")]
+                    del STORE[c][k]
+        WRITE()
     import reader; reader.forget(pid); shutil.rmtree(f"{BOOKS}/{pid}", True); return 200, {"ok": 1}
-def reading_now(pid): import reader; return reader.active(pid)
-BUSY = "Chapters from this project are being read. Stop the queue or let it finish first."
+def reading_now(pid): import builder, reader; return reader.active(pid) or builder.active(pid)
+BUSY = "This project is being read or built right now. Stop that or let it finish first."
 def arrange(pid, p, want):
     """Puts the added books in this order (numbers as shown on the page); any left out are removed."""
     with CV:
