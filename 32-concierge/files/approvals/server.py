@@ -408,5 +408,7 @@ class H(BaseHTTPRequestHandler):
         if not m: return self.change(False)
         if not self.ok(): return self.send(401, "Sign in first")
         code, out = library.remove(m.group(1), m.group(2)); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
-    def log_message(self, f, *a): print(self.command, self.path.split("?")[0], a[1] if len(a) > 1 else "", flush=True) if self.path != "/healthz" and not self.path.startswith(("/api/all", "/api/read/", "/api/queue/", "/api/build/", "/api/worker", "/api/imports/")) else None
+    def log_message(self, f, *a):
+        if not getattr(self, "path", None): return   # the connection closed before it asked for anything
+        print(self.command, self.path.split("?")[0], a[1] if len(a) > 1 else "", flush=True) if self.path != "/healthz" and not self.path.startswith(("/api/all", "/api/read/", "/api/queue/", "/api/build/", "/api/worker", "/api/imports/")) else None
 if __name__ == "__main__": ThreadingHTTPServer(("", int(os.environ.get("PORT", "8080"))), H).serve_forever()
