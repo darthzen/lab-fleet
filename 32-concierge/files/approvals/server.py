@@ -87,12 +87,15 @@ def inner(project, item, style, note):
     i, o = next((i, o) for i, L in places(project).items() for o in L if o["id"] == item); it = next(x for x in data(f"data/{project}.json") if x["id"] == i); f = picture(project, style, it, o["books"][0]); own = data("prompts/locked.json").get(project, {}).get(style) or data("prompts/styles.json")[style]
     t = f"Create one finished book illustration.\n\nART STYLE: {own}\n\nPLACE: {o['look']}{said(o.get('says') or {})}\n\nThis place is inside a larger one, {it['name']}: {it['look'][:400]}" + ("\n\nReference image 1 shows the larger place from outside or as a whole. Use it only so that materials, colours and the feel of the world match. Do not repeat its view: draw the smaller place described above, seen from within it." if f else "\n\nDraw the smaller place, seen from within it, not the larger one.")
     return t + "\n\nShow only the place itself: no people, no creatures. Keep anything not described plain." + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal.", "3:2", Refs([f], {i: chosen(project, style, it, o["books"][0])}) if f else []
+def look_of(project, style, plain=False):
+    """The style's wording. A glamorous style also has a plain version, used whenever anyone in the picture is young or of unknown age."""
+    T = data("prompts/styles.json"); return (plain and T.get(style + "~plain")) or data("prompts/locked.json").get(project, {}).get(style) or T[style]
 def outfit(project, item, style, note):
     """The same person as in their main picture, wearing one of their outfits."""
     c, o = next((c, o) for c, L in outfits(project).items() for o in L if o["id"] == item)
     it = next(x for x in data(f"data/{project}.json") if x["id"] == c); f = picture(project, style, it, o["books"][0])
     if not f: raise ValueError("no main picture")
-    own = data("prompts/locked.json").get(project, {}).get(style) or data("prompts/styles.json")[style]
+    own = look_of(project, style, it.get("age") != "adult")
     t = f"Create one finished book illustration.\n\nART STYLE: {own}\n\nReference image 1 shows a character. Draw the SAME person: identical face, hair, skin, build, age, marks and any unusual body parts, in the same art style. Change only what they wear.\n\nOUTFIT: {o['look']}\n\nReplace every garment from the reference with this outfit. Where the description leaves a gap, add plain, modest layers so they are fully dressed. One full-length figure from head to feet, three-quarter front view, standing naturally, on a quiet plain ground."
     if it.get("age") != "adult": t += " This may be a young person: draw them at the age shown, in ordinary, fully covering clothes as described, with a neutral natural pose and no glamour styling."
     return t + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal.", "3:4", Refs([f], {c: chosen(project, style, it, o["books"][0])})
@@ -127,7 +130,7 @@ def moment(project, item, style, note):
         else: lines.append(ref(L, "the place") + " " + L["look"][:500])
     for o in list(s.get("objects") or [])[:4]:
         if o in items: lines.append(ref(items[o], "the object") + " " + items[o]["look"][:400])
-    own = data("prompts/locked.json").get(project, {}).get(style) or data("prompts/styles.json")[style]
+    own = look_of(project, style, young)
     t = f"Create one finished book illustration of a single moment in a story.\n\nART STYLE: {own}\n\nTHE MOMENT: {s['moment']}" + (f"\nAlso visible: {s['extras']}" if s.get("extras") else "") + "\n\nWHO AND WHAT IS IN IT:\n- " + "\n- ".join(lines or ["only what the moment describes"])
     t += "\n\nThe reference images show how people, places and things look. Do not copy their poses, plain backgrounds or framing: compose a new, dynamic scene with everyone acting as described, sharing one light and one space. Where a reference and the description of this moment differ in clothing or condition, follow the description. Draw each named person once."
     if young: t += " Some of these may be young people: draw them at the age described, fully dressed in ordinary covering clothes, with no glamour styling."
@@ -169,6 +172,9 @@ def prompt(project, item, style, book, note):
         look = "\n".join("- " + l["text"] for l in b["looks"][:30]) or "\n".join("- " + l["text"] for l in seen[:10])
         if not look: raise ValueError("no description")
         what = "CHARACTER, described only by these facts from the book:\n" + look + ("\n\nThese facts are about a whole people or kind of creature: draw ONE typical member." if it.get("group") else "") + "\n\nOne full-length figure, three-quarter front view, standing naturally, on a quiet plain ground in the same art style. Follow every fact. Where two outfits or states conflict, use the first listed. Keep anything not described plain."
+        pose = data("prompts/styles.json").get(style + "~pose")
+        if pose and it.get("age") == "adult": what = what.replace("One full-length figure, three-quarter front view, standing naturally, on a quiet plain ground in the same art style.", pose).replace(" Keep anything not described plain.", "")
+        if it.get("age") != "adult": st = look_of(project, style, True); own = None
         if it.get("age") != "adult": what += " This may be a young person: draw them at the age described, in ordinary, fully covering clothes as described, with a neutral natural pose and no glamour styling."
         ar = "3:4"
     elif it["type"] == "location": what = "PLACE: " + it["look"] + said(it["books"], book) + "\n\nShow only the place itself: no people, no creatures. Keep anything not described plain."; ar = "3:2"
