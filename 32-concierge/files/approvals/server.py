@@ -244,7 +244,9 @@ class H(BaseHTTPRequestHandler):
     def file(self, root, rel):
         f = os.path.realpath(os.path.join(root, rel)); t = MIME.get(os.path.splitext(f)[1])
         if not f.startswith(os.path.realpath(root) + os.sep) or not t or not os.path.isfile(f): return self.send(404, "Not found")
-        with open(f, "rb") as h: self.send(200, h.read(), t, "no-cache" if t == "application/json" else "private, max-age=3600")
+        st = os.stat(f); tag = f'"{st.st_mtime_ns:x}-{st.st_size:x}"'; keep = "no-cache" if t == "application/json" else "private, max-age=3600" if root == UP else "private, max-age=60"   # drawn pictures never change; the site's own can
+        if self.headers.get("If-None-Match") == tag: return self.send(304, b"", t, keep, (("ETag", tag),))
+        with open(f, "rb") as h: self.send(200, h.read(), t, keep, (("ETag", tag),))
     def do_GET(self):
         path, _, q = self.path.partition("?")
         if self.headers.get("X-Forwarded-Proto") == "http" and re.fullmatch(r"[a-z0-9.-]+\.ash4d\.com", self.headers.get("Host", "")): return self.send(301, "", extra=(("Location", f"https://{self.headers['Host']}{self.path}"),))   # the sign-in cookie only works over https
