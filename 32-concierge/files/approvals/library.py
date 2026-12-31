@@ -50,7 +50,7 @@ def reading(pid):
     p = find(pid)
     if not p: return None
     d = load(f"{SITE}/data/{pid}-reading.json"); fresh = d is None
-    if fresh: c = load(f"{SITE}/data/cradle-reading.json"); d = {**{k: c[k] for k in ("models", "facts", "start")}, "chapters": {}, "first": "", "steps": [], "note": "These scores were recorded on Cradle, book one. Run a chapter below to see how a mix does here."}
+    if fresh: c = load(f"{SITE}/data/cradle-reading.json") or load(f"{SITE}/data/model-scores.json"); d = {**{k: c[k] for k in ("models", "facts", "start")}, "chapters": {}, "first": "", "steps": [], "note": "These scores were recorded on Cradle, book one. Run a chapter below to see how a mix does here."}
     for n, b in zip(p["added"], added(pid)): d["chapters"][str(n)] = [{"id": i, "label": c["label"], "words": sum(len(x.split()) for x in c["paragraphs"].values())} for i, c in b["chapters"].items()]
     if d["chapters"] and not d["first"]: d["first"] = next(iter(d["chapters"].values()))[0]["id"]
     if not p["static"]: C = [c for b in d["chapters"].values() for c in b]; k = len(d["chapters"]); w = sum(c["words"] for c in C); d["steps"] = [{"n": str(k), "t": "book" if k == 1 else "books turned into text"}, {"n": str(len(C)), "t": "chapters"}, {"n": f"{round(w, -3) if w > 2000 else w:,}", "t": "words, roughly"}] if k else []
