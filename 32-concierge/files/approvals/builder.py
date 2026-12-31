@@ -370,12 +370,13 @@ def stale(pid):
     now = {str(n): sig(pid, n) for n in range(1, len(p["books"]) + 1) if any(k[0] == pid and k[1] == str(n) and v.get("run") for k, v in list(reader.LAST.items())) and (not p.get("static") or n in p["added"])}
     return bool(m) and (m["books"] != now or m["titles"] != p["books"]) or not m and bool(now) and bool(p.get("static"))
 def active(pid): return pid in RUN and RUN[pid].st["state"] in ("waiting", "working")
-def start(pid):
+def start(pid, more=False):
+    """`more`: something new was read, so if a build is already going, run another one after it."""
     if not KEY: return 503, "Building isn't set up here."
     p = library.find(pid)
     if not p: return 404, "That project isn't here."
     with CV:
-        if active(pid): return 202, {"ok": 1}
+        if active(pid): RUN[pid].more = more or getattr(RUN[pid], "more", False); return 202, {"ok": 1}
         if not any(k[0] == pid and v.get("run") and (not p.get("static") or int(k[1]) in p["added"]) for k, v in list(reader.LAST.items())): return 400, "Read some chapters first, then build the tabs."
         RUN[pid] = Job(pid); RUN[pid].save(); LINE.append(pid); CV.notify_all()
     return 202, {"ok": 1}
@@ -399,6 +400,7 @@ def worker():
         except Exception as x:
             import traceback; traceback.print_exc(); j.st.update(state="failed", error="Something went wrong while putting it together. What's finished is kept, so trying again picks up from here.")
         j.st.update(secs=round(time.time() - t0), usd=round(j.usd, 3), end=time.time()); j.st.pop("stopping", None); j.save(); j.pool.shutdown(wait=False, cancel_futures=True); print("build", pid, j.st["state"], j.st["secs"], "s", round(j.usd, 2), dict(j.bad), flush=True)
+        if getattr(j, "more", False) and j.st["state"] != "stopped": start(pid)
 def begin():
     for pid in os.listdir(WORK):   # a restart carries on where it stopped
         if library.load(f"{WORK}/{pid}/status.json", {}).get("state") in ("waiting", "working") and library.find(pid): RUN[pid] = Job(pid); LINE.append(pid)
