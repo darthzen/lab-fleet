@@ -256,8 +256,11 @@ spec:
     targetPort: http
 ---
 # The WP-06 review page (pipeline-mcp 0.9.0+), LAN only (Rick, 2026-12-07).
-# DNS: tapestry.ash4d.com -> 192.168.7.150 (shared Traefik VIP), DNS-only
-# (not proxied) in Cloudflare, like searxng.ash4d.com. Never on the tunnel.
+# DNS: since 2026-12-30 tapestry.ash4d.com is the Tapestry approvals page on
+# the Cloudflare tunnel, so this Ingress is reachable only by asking Traefik
+# (192.168.7.150) for the name directly. The review page is never on the
+# tunnel. To give it a name again, change the host here and add a DNS-only A
+# record to 192.168.7.150.
 # Only /review is routed: /mcp stays cluster-internal. Before 0.9.0 the
 # path answers pipeline-mcp's 404.
 apiVersion: networking.k8s.io/v1

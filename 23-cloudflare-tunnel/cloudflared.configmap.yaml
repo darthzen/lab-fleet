@@ -32,6 +32,12 @@ data:
       # service: http://tesladash.tesla-dash.svc.cluster.local:8080
       - hostname: tesladash.ash4d.com
         service: http://tapestry-approvals.concierge.svc.cluster.local:8080
+      # Tapestry approvals (32-concierge/templates/approvals.yaml): public by
+      # Rick's request, 2026-12-30, straight to the ClusterIP Service. Its own
+      # PIN sign-in is the gate. Only this service: pipeline-mcp's /review stays
+      # off the tunnel.
+      - hostname: tapestry.ash4d.com
+        service: http://tapestry-approvals.concierge.svc.cluster.local:8080
       # routing-lab (33-routing-lab): OpenRouter routing demo, public, straight
       # to the ClusterIP Service like tesla-dash. No Access by decision; the
       # app's Basic auth is the only spend control (the OpenRouter key has no
