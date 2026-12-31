@@ -157,9 +157,37 @@ def chapters(B):
         n = number(t)
         if n and n in (want, 1): run.add(i); want = n + 1
     marked = [("n" if i in run and k != "s" else k, t) for i, (k, t) in enumerate(B)]
-    for num, test in enumerate((lambda k, t: k == "s", lambda k, t: k != "s" and len(t) < 110 and HEAD.match(t) and (k == "h" or len(t.split()) < 12), lambda k, t: k == "h", lambda k, t: k == "n")):
-        C = cut(test, num == 3)
-        if len(C) >= 3 and words([x for _, P, _ in C for x in P]) > .75 * total and total / len(C) < 25000: best = C; break
+    def openings():
+        """Books whose chapter numbers can't be read but whose chapters each open with a line in capitals."""
+        def caps(t):
+            w = t.split(); a = [c for c in " ".join(w[:5]) if c.isalpha()]; return len(w) > 5 and len(a) > 11 and sum(c.isupper() for c in a) > .7 * len(a) and not ("!" in t and t.upper() == t)
+        at = []; run = 0; since = 10**9
+        for i, (k, t) in enumerate(B):
+            if k == "s": continue
+            head = k == "h" and (HEAD.match(t) or re.match(r"\W*(bloopers|outtakes|bonus (scene|chapter|story))\b", t, re.I)) and len(t) < 90
+            if (caps(t) and since >= 700) or head:
+                j = i
+                if not head and i and B[i - 1][0] == "h" and len(B[i - 1][1]) < 90: j = i - 1   # its own heading comes with it
+                if not at or j > at[-1]: at.append(j); since = 0
+            since += len(t.split())
+        seen = {}   # how names are written elsewhere, so labels don't lose their capitals
+        for _, t in B:
+            for w in re.findall(r"(?<=[a-z,] )[A-Z][a-z]+\b", t): seen[w.lower()] = seen.get(w.lower(), 0) + 1
+        low = {}
+        for _, t in B:
+            for w in re.findall(r"\b[a-z]+\b", t): low[w] = low.get(w, 0) + 1
+        def plain(P):
+            w = [x.lower() for x in " ".join(P[0].split()[:7]).split()]; w = [re.sub(r"[a-z]+", lambda m: m[0].capitalize() if seen.get(m[0], 0) > 2 * low.get(m[0], 0) else m[0], x, count=1) for x in w]
+            s = " ".join(w).strip(" ,.;:"); return s[:1].upper() + s[1:]
+        out = []; n = 0
+        for a, z in zip(at, at[1:] + [len(B)]):
+            own = B[a][0] == "h"; P = [t for k, t in B[a + own:z] if k != "s"]
+            if own and out and sum(len(x.split()) for x in P) < 150: out[-1][1].extend([B[a][1], *P]); continue
+            n += 1; out.append((B[a][1].strip(" *#")[:90] if own else f"Section {n}: " + plain(P) + "…", P, " | ".join(t for k, t in B[:a] if k != "s")[:800] if not out else ""))
+        return [x for x in out if not SKIP.match(x[0])]
+    for num, test in enumerate((lambda k, t: k == "s", lambda k, t: k != "s" and len(t) < 110 and HEAD.match(t) and (k == "h" or len(t.split()) < 12), None, lambda k, t: k == "h", lambda k, t: k == "n")):
+        C = cut(test, num == 4) if test else openings()
+        if len(C) >= (3 if test else 6) and words([x for _, P, _ in C for x in P]) > .75 * total and total / len(C) < (25000 if test else 9000): best = C; break
     if not best:
         P = [t for k, t in B if k == "p"]; best = []; cur = []
         for x in P:
