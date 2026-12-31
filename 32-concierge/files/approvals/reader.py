@@ -226,11 +226,32 @@ def limits(m):
     """What OpenRouter publishes: room for text, room for the answer, and whether it thinks first."""
     t = m.get("top_provider") or {}; g = m.get("reasoning") or {}; ctx = min(x for x in (m.get("context_length"), t.get("context_length"), 10**9) if x)
     return {"ctx": ctx, "out": min(t.get("max_completion_tokens") or ctx, ctx), "think": bool(g.get("mandatory") or g.get("default_enabled"))}
+def price(m, read, check):
+    """Dollars per 1,000 words read, and checked. Real spending where there is some, else the listed price times a typical answer (measured: 1.6 tokens in and 2.4 out a word to read, 2.4 and 0.45 to check)."""
+    p = m.get("pricing") or {}
+    try: a, b = float(p["prompt"]), float(p["completion"])
+    except (KeyError, TypeError, ValueError): a = b = -1
+    est = lambda i, o: round(1000 * (i * a + o * b), 6) if min(a, b) >= 0 else None
+    return {"read": round(read[m["id"]], 6) if m["id"] in read else est(1.6, 2.4), "check": round(check[m["id"]], 6) if m["id"] in check else est(2.4, .45), "real": m["id"] in read}
 def fits(m, words):
     """Whether a chapter fits. Measured on real runs: 1.45 tokens in per word; answers near 1 per word, plus thinking. The page has the same sum."""
     need = 1.2 * words + 1000 + (1.5 * words + 8000 if m["think"] else 0); return m["out"] >= need and m["ctx"] >= 1.5 * words + 500 + need
+def spent():
+    """What readings really cost here, in dollars per 1,000 words: {model: rate}, and {judge: rate}. Only where there are three or more."""
+    W = {}; M = collections.defaultdict(lambda: [0, 0, 0]); C = collections.defaultdict(lambda: [0, 0, 0])
+    for f in os.listdir(DIR):
+        try:
+            j = json.load(open(f"{DIR}/{f}")); k = (j["project"], j["book"])
+            if j["state"] != "done": continue
+            if k not in W: W[k] = {c: sum(len(p.split()) for p in x["paragraphs"].values()) for c, x in (library.text(*k) or {}).items()}
+            n = W[k][j["chapter"]]
+            for T, L in ((M, [m for m in j["models"] if m["state"] == "done"]), (C, [j["judge"]])):
+                for m in L:
+                    if m.get("usd"): x = T[m["id"]]; x[0] += 1; x[1] += n; x[2] += m["usd"]
+        except Exception: continue
+    return [{i: x[2] / x[1] * 1000 for i, x in T.items() if x[0] >= 3 and x[1]} for T in (M, C)]
 def models():
     if time.time() - LIST[0] > 3600:
         d = json.load(urllib.request.urlopen(API + "models", timeout=30))["data"]
-        LIST[:] = [time.time(), sorted([{"id": m["id"], "name": m["name"], **limits(m)} for m in d if "structured_outputs" in (m.get("supported_parameters") or []) and "text" in m["architecture"]["output_modalities"] and not re.search(r"^~|:", m["id"])], key=lambda m: m["name"])]
+        S = spent(); LIST[:] = [time.time(), sorted([{"id": m["id"], "name": m["name"], **limits(m), **price(m, *S)} for m in d if "structured_outputs" in (m.get("supported_parameters") or []) and "text" in m["architecture"]["output_modalities"] and not re.search(r"^~|:", m["id"])], key=lambda m: m["name"])]
     return LIST[1]
