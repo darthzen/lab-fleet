@@ -9,13 +9,13 @@ D = os.environ.get("DATA_DIR", "/data"); OUT = D + "/built"; WORK = D + "/build"
 WRITER = ("openai/gpt-6.1-terra", "anthropic/claude-sonnet-5.6"); JUDGE = ("openai/gpt-6.2-sol", "anthropic/claude-sonnet-5.6"); TONE = ("anthropic/claude-sonnet-5.6", "openai/gpt-6.1-terra"); FIND = ("deepseek/deepseek-v4.1-flash-1214", "z-ai/glm-5.3-flash")
 RUN = {}; CV = threading.Condition(); LINE = []
 for x in (OUT, WORK): os.makedirs(x, exist_ok=True)
-STEPS = [("cast", "Working out who is who"), ("scenes", "Splitting chapters into scenes"), ("looks", "Tracking what everyone looks like"), ("places", "Finding places and key objects"), ("moments", "Choosing the moment to draw in each scene"), ("outfits", "Working out outfits"), ("parts", "Finding the places inside each location"), ("facts", "Collecting every description of each place and object"), ("keys", "Picking the scenes that matter most"), ("style", "Reading the tone and suggesting a style")]
+STEPS = [("cast", "Working out who is who"), ("scenes", "Splitting chapters into scenes"), ("looks", "Tracking what everyone looks like"), ("places", "Finding places and key objects"), ("moments", "Choosing the moment to draw in each scene"), ("outfits", "Working out outfits"), ("parts", "Finding the places inside each location"), ("facts", "Collecting every description of each place and object"), ("keys", "Picking the scenes that matter most"), ("style", "Reading the tone and suggesting a style"), ("about", "Writing who each character is")]
 class Stopped(Exception): pass
 def pub(pid, name, none=None): return library.load(f"{OUT}/{pid}/{name}.json", none)
 def path(rel):
     """Where a page data file lives: what was built here, else what was published with the page."""
-    m = re.fullmatch(r"(data|prompts)/([a-z0-9-]{1,60}?)(-scenes|-outfits|-places)?\.json", rel)
-    if m: f = f"{OUT}/{m.group(2)}/{'full' if m.group(1) == 'prompts' and m.group(3) else {None: 'items', '-scenes': 'scenes', '-outfits': 'outfits', '-places': 'places'}[m.group(3)]}.json"; f = f if m.group(1) == "data" or m.group(3) else ""; return f if f and os.path.exists(f) else f"{library.SITE}/{rel}"
+    m = re.fullmatch(r"(data|prompts)/([a-z0-9-]{1,60}?)(-scenes|-outfits|-places|-about)?\.json", rel)
+    if m: f = f"{OUT}/{m.group(2)}/{'full' if m.group(1) == 'prompts' and m.group(3) else {None: 'items', '-scenes': 'scenes', '-outfits': 'outfits', '-places': 'places', '-about': 'about'}[m.group(3)]}.json"; f = f if m.group(1) == "data" or m.group(3) else ""; return f if f and os.path.exists(f) else f"{library.SITE}/{rel}"
     return f"{library.SITE}/{rel}"
 def meta(pid): return pub(pid, "meta", {})
 def slug(s): return re.sub(r"[^a-z0-9]+", "-", norm(s)).strip("-")[:60] or "x"
@@ -143,6 +143,28 @@ def says(j, things, chapters):
 KEYS = """From this book's full scene list, pick the 12 scenes that most deserve an illustration, best first: the turning points readers remember, first appearances that matter, the climax, and strong pictures. Spread them across the whole book and vary the mood, place and cast; do not pick two pictures of the same moment. why: under 14 plain words on why it matters in the story."""
 STYLE = """You are an art director choosing ONE illustration style for every book in a project, from a fixed library. Use only the text samples and scene list. `recommended`: the key of the library style that best serves the tone, world, people and hardest scenes of these books, unchanged, across all of them. `why`: under 25 plain words. `scene`: 90 to 130 words describing one picture that will be drawn the same way in every style, so styles can be compared: a strong, recognisable place from the books with its light and weather, one ordinary unnamed adult of that world seen from behind or in three-quarter view with plain clothes true to the setting, and one striking thing or effect from the world. No named characters. Give the layout: what is lower left, centre and upper half. End with: No text, lettering, signature or seal."""
 STYLE_S = obj(recommended=S, why=S, scene=S)
+ABOUT = """You write the note that tells someone who a character is and how they fit into the story, for a reference card beside that character's picture. You get the character, the scenes they are in, in story order, and passages that mention them.
+Say who they are, where they come from, what they want, how they are connected to the main characters (family, teacher, rival, ally, enemy), and what part they play. Tell the whole story as it stands in this material, endings and secrets included. When accounts conflict because a truth comes out later, give the truth and say it was hidden.
+{size}
+Write plain, lively sentences in the present tense, using people's names. Start with the character's name. Use only this material and nothing you know from elsewhere; leave out what it doesn't say, without mentioning the gap. Leave out what they look like and wear, which the card shows elsewhere. Do not quote, and do not mention scenes, passages, chapters or the material itself."""
+ABOUT_S = obj(about=S); LEAD = "This is one of the main characters: write one or two paragraphs, 100 to 190 words in all, with a blank line between paragraphs. The second paragraph, if there is one, follows how they change over the story."; SIDE = "This is a secondary character: write 2 or 3 sentences, at most 65 words."
+def about(j, pid, items, full, p, was):
+    """Who each character is and how they fit the story. Main characters get a paragraph or two, everyone else 2 to 3 sentences. -> {id: text}"""
+    C = [x for x in items.values() if x["type"] == "character"]; j.step("about", len(C)); num = lambda x: sum(b.get("scenes", 0) for b in x["books"].values()); cut = max([num(x) for x in C] or [0]) * (.12 if len(p["books"]) == 1 else .07); lead = {x["id"] for x in C if num(x) >= max(1, cut)}   # the page's rule for the primary cast
+    words = lambda s: {w for w in re.findall(r"[A-Z][\w'’-]+", s) if w.lower() not in GEN and len(w) > 2}; tok = collections.Counter(w for x in C for w in words(x["name"])); order = lambda s: (int(s["book"]), s["chapter"], s["id"]); T = {n: library.text(pid, n) or {} for n in range(1, len(p["books"]) + 1)}
+    text = {str(n): [(n, k, q) for c in (t.get("chapters", t) if isinstance(t, dict) else {}).values() for k, q in c["paragraphs"].items()] for n, t in T.items()}; at = collections.defaultdict(list); [at[i].append(s) for s in sorted(full, key=order) for i in {*s["cast"], *s["looks"]}]
+    def spread(L, k, first): return L if len(L) <= k else L[:first] + [L[first + round(a * (len(L) - first - 1) / (k - first - 1))] for a in range(k - first)]
+    def one(x):
+        i = x["id"]; big = i in lead; ss = at[i]; full_ = [f"[book {s['book']}] {s['summary']} {s['moment'][:300]}" for s in ss]; short = [f"[book {s['book']}] {s['summary']}" for s in ss]; L = full_ if sum(map(len, full_)) < 70000 else short; L = L if sum(map(len, L)) < 90000 else spread(L, 500, 60)
+        names = {x["name"]} | {w for w in words(x["name"]) if tok[w] == 1}; rx = re.compile(r"\b(?:" + "|".join(sorted(map(re.escape, names), key=len, reverse=True)) + r")\b"); hit = [f"[book {n}] {q[:700]}" for b in sorted(x["books"], key=int) for n, k, q in text.get(b, []) if len(q.split()) > 8 and rx.search(q)]
+        if not L and not hit: return i, was.get(i, "")
+        q = f"CHARACTER: {x['name']}" + (" (a whole people or kind of creature: describe them as a group)" if x.get("group") else "") + "\nMAIN CHARACTERS: " + ", ".join(y["name"] for y in C if y["id"] in lead) + "\nBOOKS IN ORDER: " + "; ".join(f"{n}. {t}" for n, t in enumerate(p["books"], 1)) + "\n\nSCENES\n" + "\n".join(L) + "\n\nPASSAGES\n" + "\n".join(spread(hit, 60 if big else 24, 12))
+        try: return i, j.ask(WRITER, ABOUT.replace("{size}", LEAD if big else SIDE), q, ABOUT_S, "medium" if big else "low")["about"].strip()
+        except RuntimeError: j.bad["about"] += 1; return i, was.get(i, "")
+    return {i: t for i, t in j.each(one, C) if t}
+def describe(pid):
+    """Writes the notes for a project whose tabs are already built, without touching anything else."""
+    p = library.find(pid); j = Job(pid); j.save = lambda: None; rd = lambda r, n: library.load(path(r), n); r = about(j, pid, {x["id"]: x for x in rd(f"data/{pid}.json", [])}, rd(f"prompts/{pid}-scenes.json", []), p, rd(f"data/{pid}-about.json", {}) or {}); os.makedirs(f"{OUT}/{pid}", exist_ok=True); library.dump(f"{OUT}/{pid}/about.json", r); return r, dict(j.bad), j.usd
 GEN = set("elder first second third the of clan lady lord young old miss mr mrs ms dr sir madam master mistress patriarch matriarch grand captain king queen prince princess duke father mother uncle aunt brother sister professor doctor general colonel major lieutenant sergeant count baron saint great little big and".split())
 EXTRA = re.compile(r"\b(disciple|member|guard|servant|miner|healer|woman|girl|boy|soldier|villager|clerk|driver|waiter)\b$|^(the|a|an|unnamed|strange|young) |\(", re.I)
 def build(j):
@@ -347,7 +369,7 @@ def build(j):
         try: st = j.ask(TONE, STYLE, "SAMPLES\n" + "\n\n".join(sm) + "\n\nSCENES\n" + "\n".join(f"{s['title']}: {s['summary']} ({s['place']})" for s in new if s.get("key"))[:9000] + "\n\nLIBRARY\n" + "\n".join(f"{x['key']} | {x['name']} | {x['line']}" for x in lib), STYLE_S, "medium")
         except RuntimeError: j.bad["style"] += 1
         if st.get("recommended") not in {x["key"] for x in lib}: st.pop("recommended", None)
-    j.tick()
+    j.tick(); told = library.load(path(f"data/{pid}-about.json"), {}) or {}
     # keep anything that already has pictures or a decision, even if this build didn't find it again
     with library.LOCK: S0 = library.STORE; held = {x["item"] for x in S0["pics"].values() if x["project"] == pid} | {k.split("~")[2] for k in S0["decisions"] if k.startswith(pid + "~")}
     for i, x in old.items():
@@ -357,9 +379,10 @@ def build(j):
     order = lambda s: (s["book"], s["id"]); full = sorted(full0 + new + lost, key=order); names = {**{i: x["name"] for i, x in items.items() if x["type"] == "character"}, **(page0.get("names") or {})}
     for s in full: [names.setdefault(i, d["name"]) for i, d in s["looks"].items()]
     page = sorted((page0.get("scenes") or []) + [{k: v for k, v in s.items() if k != "looks"} for s in new + lost], key=order); d = f"{OUT}/{pid}"; os.makedirs(d, exist_ok=True)
+    told = about(j, pid, items, full, p, told)
     if j.stop: raise Stopped()
     L = sorted(items.values(), key=lambda x: (("character", "location", "object").index(x["type"]), -x["mentions"], x["id"])); c = collections.Counter(x["type"] for x in L)
-    library.dump(d + "/full.json", full); library.dump(d + "/scenes.json", {"names": names, "scenes": page}); library.dump(d + "/outfits.json", OF); library.dump(d + "/places.json", PL); library.dump(d + "/items.json", L)
+    library.dump(d + "/full.json", full); library.dump(d + "/scenes.json", {"names": names, "scenes": page}); library.dump(d + "/outfits.json", OF); library.dump(d + "/places.json", PL); library.dump(d + "/about.json", told); library.dump(d + "/items.json", L)
     m = {**meta(pid), "at": time.time(), "books": {str(n): sig(pid, n) for n in BK}, "titles": p["books"], "counts": {"character": c["character"], "location": c["location"], "object": c["object"], "scene": len(page), "part": sum(map(len, PL.values()))}}
     if st.get("scene"): m["scene"] = st["scene"]
     if st.get("recommended"): m["recommended"] = st["recommended"]; m["why"] = st["why"]

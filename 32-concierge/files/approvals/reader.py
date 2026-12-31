@@ -116,7 +116,8 @@ def run(job, P, label):
     except Exception as x: print("read", job["id"], repr(x)[:200], flush=True); job.update(state="failed", error="Something went wrong while combining the answers. Try again.")
     finally:
         with open(f"{DIR}/{job['id']}.json", "w") as f: json.dump(job, f)
-QF = os.path.dirname(DIR) + "/queue.json"; CV = threading.Condition(); Q = {"items": [], "count": {}, "paused": ""}; LAST = {}; ROW = [0]
+QF = os.path.dirname(DIR) + "/queue.json"; CV = threading.Condition(); Q = {"items": [], "count": {}, "paused": ""}; LAST = {}; ROW = [0]; CLOSING = threading.Event()   # set when this process has been told to stop
+def under_way(): return sum(x["state"] == "reading" for x in Q["items"])
 def index():
     """The newest finished reading of every chapter, so the page can show what's been read."""
     L = {}
@@ -167,7 +168,7 @@ def queue(project):
 def worker():
     while True:
         with CV:
-            CV.wait_for(lambda: not Q["paused"] and any(x["state"] == "waiting" for x in Q["items"])); x = next(x for x in Q["items"] if x["state"] == "waiting"); x["state"] = "reading"; save()
+            CV.wait_for(lambda: not CLOSING.is_set() and not Q["paused"] and any(x["state"] == "waiting" for x in Q["items"])); x = next(x for x in Q["items"] if x["state"] == "waiting"); x["state"] = "reading"; save()
         job = {"id": secrets.token_hex(6), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "t": time.time(), "project": x["project"], "book": x["book"], "chapter": x["chapter"], "state": "reading", "models": [], "judge": {"id": x["judge"]}, "facts": []}; provider = False
         try:
             C = library.text(x["project"], x["book"])[x["chapter"]]

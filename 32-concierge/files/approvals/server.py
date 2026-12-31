@@ -2,7 +2,8 @@
 Standard library only. The page, book data and pictures live in /data/site and are
 copied in out of band (this repo is public; the books are not). See templates/approvals.yaml."""
 import base64, hashlib, hmac, json, os, re, secrets, threading, time, urllib.parse, urllib.request
-import builder, extra, library, reader
+import signal
+import builder, extra, library
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 D = os.environ.get("DATA_DIR", "/data"); SITE = os.path.realpath(D + "/site"); UP = D + "/uploads"; DB = D + "/db.json"
 PIN = os.environ.get("APPROVALS_PIN", "").strip()  # unset: no sign-in
@@ -17,8 +18,8 @@ try: STORE = json.load(open(DB))
 except FileNotFoundError: STORE = {"rev": 1, **{c: {} for c in COLL}}
 for c in (*COLL, "projects"): STORE.setdefault(c, {})
 for v in STORE["requests"].values():
-    if v.get("status") == "drawing": v.update(status="failed", error="The page restarted while this was being drawn. Try again.")
-HEAD = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body>'
+    if v.get("status") == "drawing" and not v.get("ask"): v.update(status="failed", error="The page restarted while this was being drawn. Try again.")
+HEAD = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="theme-color" content="#121214"><meta name="apple-mobile-web-app-title" content="Tapestry"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.png"><style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body>'
 # Gives the page the same small storage interface it uses on claude.ai, backed by this server.
 SHIM = """<script>window.TAPESTRY_HOSTED=true;{
 const C=['state','decisions','pics','requests','scenes'],L={};let last=null,rev=0,t;
@@ -33,9 +34,10 @@ window.TAPESTRY_RENDER=__RENDER__&&(async b=>{const r=await fetch('/api/render',
 window.claude={use:async n=>n==='db'?db:n==='assets'?assets:null};
 navigator.serviceWorker?.getRegistrations().then(r=>r.forEach(x=>x.unregister())).catch(()=>{});
 }</script>"""
-LOGIN = HEAD + """<title>Tapestry Approvals</title><style>body{min-height:100vh;display:grid;place-items:center;background:#3a1149;color:#fff;font:18px/1.5 system-ui,sans-serif}form{display:grid;gap:16px;width:min(340px,88vw)}h1{margin:0;font-size:32px;line-height:1.1}input,button{font:inherit;min-height:60px;border:0;border-radius:10px;padding:8px 16px;width:100%;box-sizing:border-box}input{font-size:30px;letter-spacing:.3em;text-align:center}button{background:#ffc53d;color:#24102e;font-weight:700}p{margin:0;min-height:1.5em}</style>
-<form><h1>Tapestry Approvals</h1><label for="p">Enter your PIN</label><input id="p" type="password" inputmode="numeric" autocomplete="current-password" autofocus><button>Open</button><p role="status"></p></form>
+LOGIN = HEAD + """<title>Tapestry</title><style>body{min-height:100vh;display:grid;place-items:center;background:#121214;color:#fff;font:18px/1.5 system-ui,sans-serif}form{display:grid;gap:16px;width:min(340px,88vw)}h1{margin:0;font-size:32px;line-height:1.1}input,button{font:inherit;min-height:60px;border:0;border-radius:10px;padding:8px 16px;width:100%;box-sizing:border-box}input{font-size:30px;letter-spacing:.3em;text-align:center}button{background:#ffc53d;color:#24102e;font-weight:700}p{margin:0;min-height:1.5em}</style>
+<form><img src="/icon.svg" alt="" width="84" height="84"><h1>Tapestry</h1><label for="p">Enter your PIN</label><input id="p" type="password" inputmode="numeric" autocomplete="current-password" autofocus><button>Open</button><p role="status"></p></form>
 <script>navigator.serviceWorker?.getRegistrations().then(r=>r.forEach(x=>x.unregister())).catch(()=>{});document.querySelector('form').onsubmit=async e=>{e.preventDefault();const r=await fetch('/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pin:p.value})}).catch(()=>null);if(r?.ok)location.reload();else{document.querySelector('[role=status]').textContent=r?.status===429?'Too many tries. Wait 15 minutes.':r?"That PIN isn't right.":"Couldn't connect. Try again.";p.value='';p.focus()}}</script>"""
+ICON = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#17151a"/><rect x="16" y="22" width="96" height="13" rx="6.5" fill="#d9583f"/><rect x="16" y="40" width="96" height="13" rx="6.5" fill="#e0a13a"/><rect x="16" y="58" width="96" height="13" rx="6.5" fill="#3f8f8a"/><path d="M39.5 73.75h13V105.5a6.5 6.5 0 0 1 -13 0z" fill="#efe3c4"/><rect x="36.75" y="19.25" width="18.5" height="18.5" fill="#17151a"/><rect x="36.75" y="55.25" width="18.5" height="18.5" fill="#17151a"/><rect x="39.5" y="22" width="13" height="16.35" fill="#efe3c4"/><rect x="39.5" y="55.5" width="13" height="18.85" fill="#efe3c4"/><path d="M57.5 73.75h13V105.5a6.5 6.5 0 0 1 -13 0z" fill="#efe3c4"/><rect x="54.75" y="37.25" width="18.5" height="18.5" fill="#17151a"/><rect x="57.5" y="37.5" width="13" height="18.85" fill="#efe3c4"/><path d="M75.5 73.75h13V105.5a6.5 6.5 0 0 1 -13 0z" fill="#efe3c4"/><rect x="72.75" y="19.25" width="18.5" height="18.5" fill="#17151a"/><rect x="72.75" y="55.25" width="18.5" height="18.5" fill="#17151a"/><rect x="75.5" y="22" width="13" height="16.35" fill="#efe3c4"/><rect x="75.5" y="55.5" width="13" height="18.85" fill="#efe3c4"/></svg>"""   # a T woven from threads
 SW = "self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.map(x=>caches.delete(x)))).then(()=>self.registration.unregister())));"
 def kind(b):
     if b[:8] == b"\x89PNG\r\n\x1a\n": return ".png"
@@ -156,7 +158,6 @@ def touch(project, style, f, note):
     if young: t += " Some of these may be young people: keep them at the age shown, fully dressed in ordinary covering clothes, with no glamour styling."
     return item, book, t + (f"\n\nALSO ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal.", "3:2", refs
 library.begin(STORE, lambda: write(), LOCK)
-reader.begin(); builder.begin(); extra.begin()
 def prompt(project, item, style, book, note):
     """The picture is asked for from the book's own description, never by name."""
     if item.startswith(("sc-", "my-")): return moment(project, item, style, note)
@@ -201,6 +202,20 @@ def render(k, project, item, style, book, text, ar, refs=(), size="1K"):
                 return
             except Exception as x: print("render", k, type(x).__name__, getattr(x, "code", ""), flush=True); time.sleep(5)
     with LOCK: STORE["requests"][k] = {"project": project, "style": style, "item": item, "status": "failed", "error": err}; write()
+def draw(x, size): threading.Thread(target=render, args=x, kwargs={"size": getattr(x[7], "size", "") if len(x) > 7 and getattr(x[7], "size", "") else size if x[2].startswith(("sc-", "my-")) else "1K"}, daemon=True).start()
+def redraw():
+    """Pictures that were being drawn when the page restarted are asked for again."""
+    for k, v in list(STORE["requests"].items()):
+        a = v.get("ask")
+        if v.get("status") != "drawing" or not a: continue
+        try:
+            if "fix" in a: item, book, *rest = touch(v["project"], v["style"], a["fix"], a["note"])
+            else: item, book = v["item"], a["book"]; rest = prompt(v["project"], item, v["style"], book, a["note"])
+            draw((k, v["project"], item, v["style"], book, *rest), a["size"])
+        except Exception as x:
+            print("redraw", k, repr(x)[:160], flush=True)
+            with LOCK: v.update(status="failed", error="The page restarted while this was being drawn. Try again."); write()
+JOB = re.compile(r"/api/(models|reads|read|queue|build|extra)(/|$)")
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"; timeout = 60
     def send(self, code, body, ctype="text/plain; charset=utf-8", cache="no-store", extra=()):
@@ -213,6 +228,13 @@ class H(BaseHTTPRequestHandler):
     def ok(self):
         if not PIN: return True
         m = re.search(r"(?:^|;\s*)tapestry=([0-9a-f]{64})", self.headers.get("Cookie", "")); return bool(m) and hmac.compare_digest(m.group(1), TOKEN)
+    def pass_on(self):
+        """Reading and building happen in the runner; this only carries the question and the answer."""
+        b = b"" if self.command == "GET" or not self.headers.get("Content-Length") else self.body(1 << 20)
+        if b is None: return
+        try: code, t, out = library.ring(self.command, self.path.split("?")[0], b, 8 if self.command == "GET" else 30)
+        except OSError: code, t, out = 503, "text/plain; charset=utf-8", library.AWAY
+        self.send(code, out, t or "application/json")
     def body(self, cap):
         try: n = int(self.headers.get("Content-Length", ""))
         except ValueError: n = -1
@@ -227,6 +249,8 @@ class H(BaseHTTPRequestHandler):
         path, _, q = self.path.partition("?")
         if self.headers.get("X-Forwarded-Proto") == "http" and re.fullmatch(r"[a-z0-9.-]+\.ash4d\.com", self.headers.get("Host", "")): return self.send(301, "", extra=(("Location", f"https://{self.headers['Host']}{self.path}"),))   # the sign-in cookie only works over https
         if path == "/healthz": return self.send(200, "ok")
+        if path == "/icon.svg": return self.send(200, ICON, "image/svg+xml", "public, max-age=86400")
+        if path == "/icon.png": return self.file(SITE, "icon.png")
         if path == "/sw.js": return self.send(200, SW, "text/javascript")
         if path.startswith("/api/worker/"):
             if not self.lab(): return self.send(401, "Not allowed")
@@ -241,6 +265,7 @@ class H(BaseHTTPRequestHandler):
             os.remove(f); return
         if not self.ok(): return self.send(200, LOGIN, "text/html; charset=utf-8") if path == "/" else self.send(401, "Sign in first")
         if path == "/": return self.send(200, HEAD + SHIM.replace("__RENDER__", "true" if OR_KEY else "false") + open(SITE + "/index.html", encoding="utf-8").read(), "text/html; charset=utf-8")
+        if JOB.match(path): return self.pass_on()
         if path == "/api/all":
             with LOCK: S = {k: v for k, v in STORE.items() if k != "projects"}
             with LOCK: return self.js({"rev": STORE["rev"]} if q == f"rev={STORE['rev']}" else S)
@@ -250,22 +275,11 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/folders": code, out = library.folders(urllib.parse.unquote(urllib.parse.parse_qs(q).get("path", [""])[0])); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
         m = re.fullmatch(r"/api/imports/([a-z0-9-]{1,60})", path)
         if m: return self.js(library.current(m.group(1)))
-        if path == "/api/models":
-            try: return self.js(reader.models())
-            except Exception: return self.send(502, "OpenRouter's model list didn't load.")
-        m = re.fullmatch(r"/api/reads/([a-z0-9-]{1,60})", path)
-        if m: return self.js(reader.recent(m.group(1)))
-        m = re.fullmatch(r"/api/queue/([a-z0-9-]{1,60})", path)
-        if m: return self.js(reader.queue(m.group(1)))
-        m = re.fullmatch(r"/api/read/([0-9a-f]{12})", path)
-        if m: j = reader.get(m.group(1)); return self.js(j) if j else self.send(404, "Not found")
         m = re.fullmatch(r"/_blob/([0-9a-f]{32})", path)
         if m:
             if q == "s" and os.path.exists(f"{UP}/{m.group(1)}.s.jpg"): return self.file(UP, m.group(1) + ".s.jpg")
             f = next((m.group(1) + e for e in (".png", ".jpg", ".webp") if os.path.exists(f"{UP}/{m.group(1)}{e}")), None)
             return self.file(UP, f) if f else self.send(404, "Not found")
-        m = re.fullmatch(r"/api/build/([a-z0-9-]{1,60})", path)
-        if m: return self.js(builder.status(m.group(1)))
         m = re.fullmatch(r"/data/([a-z0-9-]{1,60}?)(?:-scenes|-places)?\.json", path)
         if m and os.path.exists(extra.file(m.group(1))): return self.js(data(path[1:]))
         m = re.fullmatch(r"/data/([a-z0-9-]{1,70})\.json", path); f = m and builder.path(path[1:])
@@ -295,6 +309,7 @@ class H(BaseHTTPRequestHandler):
                 self.js({"ok": 1})
             return
         if not self.ok(): return self.send(401, "Sign in first")
+        if JOB.match(self.path): return self.pass_on()
         m = re.fullmatch(r"/api/library/([a-z0-9-]{1,60})/order", self.path)
         if m:
             b = self.body(20000)
@@ -319,28 +334,6 @@ class H(BaseHTTPRequestHandler):
         if m:
             if self.body(1000) is None: return
             code, out = library.go(m.group(1)); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
-        if self.path == "/api/queue":
-            b = self.body(1 << 20)
-            if b is None: return
-            try: code, out = reader.add(json.loads(b))
-            except (ValueError, KeyError, TypeError): code, out = 400, "Pick at least one chapter and one model."
-            return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
-        m = re.fullmatch(r"/api/build/([a-z0-9-]{1,60})(/stop)?", self.path)
-        if m:
-            if self.body(1000) is None: return
-            code, out = builder.stop(m.group(1)) if m.group(2) else builder.start(m.group(1)); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
-        m = re.fullmatch(r"/api/queue/([a-z0-9-]{1,60})/(stop|go)", self.path)
-        if m:
-            if self.body(1000) is None: return
-            code, out = reader.stop(m.group(1)) if m.group(2) == "stop" else reader.resume()
-            return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
-        m = re.fullmatch(r"/api/extra(?:/([a-z0-9-]{1,60})/([a-z0-9-]{1,120}))?", self.path)
-        if m:
-            b = self.body(20000)
-            if b is None: return
-            try: code, out = extra.again(m.group(1), m.group(2)) if m.group(1) else extra.add(json.loads(b))
-            except (ValueError, KeyError, TypeError): code, out = 400, "That couldn't be added."
-            return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
         if self.path == "/api/render":
             b = self.body(65536)
             if b is None: return
@@ -350,23 +343,23 @@ class H(BaseHTTPRequestHandler):
                 size = r.get("size") if r.get("size") in ("1K", "2K", "4K") else "1K"; want = [(str(x["item"]), str(x.get("book") or "")) for x in (r["items"] if "items" in r else [r] if "item" in r else [])][:300]; fix = list(r.get("fix") or [])[:300]
                 assert (want or fix) and re.fullmatch(r"[a-z0-9-]{1,60}", project)
             except Exception: return self.send(400, "That one can't be drawn yet.")
-            jobs = []; now = time.time()
+            jobs = []; asks = {}; now = time.time()
             for item, book in want:
-                try: jobs.append((f"{project}~{style}~{item}", project, item, style, book, *prompt(project, item, style, book, note[:1500])))
+                try: jobs.append((f"{project}~{style}~{item}", project, item, style, book, *prompt(project, item, style, book, note[:1500]))); asks[jobs[-1][0]] = {"book": book, "note": note[:1500], "size": size}
                 except Exception: pass
             for f in fix:
                 try: item, book, *rest = touch(project, style, f, note[:1500])
                 except Exception as x: print("touch", project, repr(x)[:120], flush=True); continue
-                jobs.append((f"{project}~{style}~{item}", project, item, style, book, *rest))
+                jobs.append((f"{project}~{style}~{item}", project, item, style, book, *rest)); asks[jobs[-1][0]] = {"fix": f, "note": note[:1500], "size": size}
             if not jobs: return self.send(400, "The books don't describe that one, so there's nothing to draw from.")
             with LOCK:
                 MADE[:] = [t for t in MADE if t > now - 86400]
                 jobs = [x for x in jobs if STORE["requests"].get(x[0], {}).get("status") != "drawing"]
                 if not jobs: return self.send(409, "Already being drawn.")
                 if DAILY and len(MADE) + len(jobs) > DAILY: return self.send(429, f"That would pass the limit of {DAILY} pictures a day set for this page.")
-                for x in jobs: MADE.append(now); STORE["requests"][x[0]] = {"project": project, "style": style, "item": x[2], "status": "drawing", "at": now}
+                for x in jobs: MADE.append(now); STORE["requests"][x[0]] = {"project": project, "style": style, "item": x[2], "status": "drawing", "at": now, "ask": asks[x[0]]}
                 write()
-            for x in jobs: threading.Thread(target=render, args=x, kwargs={"size": getattr(x[7], "size", "") if len(x) > 7 and getattr(x[7], "size", "") else size if x[2].startswith(("sc-", "my-")) else "1K"}, daemon=True).start()
+            for x in jobs: draw(x, size)
             return self.js({"ok": len(jobs)}, 202)
         if self.path != "/api/upload": return self.send(404, "Not found")
         b = self.body(32 << 20)
@@ -400,10 +393,7 @@ class H(BaseHTTPRequestHandler):
         if not 0 < n <= 24 << 20: return self.send(413, "That piece is too large.")
         code, out = library.part(m.group(1), int(m.group(2)), int(m.group(3)), self.rfile, n); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
     def do_DELETE(self):
-        m = re.fullmatch(r"/api/extra/([a-z0-9-]{1,60})/([a-z0-9-]{1,120})", self.path)
-        if m:
-            if not self.ok(): return self.send(401, "Sign in first")
-            code, out = extra.remove(m.group(1), m.group(2)); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
+        if JOB.match(self.path): return self.send(401, "Sign in first") if not self.ok() else self.pass_on()
         m = re.fullmatch(r"/api/library/([a-z0-9-]{1,60})(?:/(\d{1,3}))?", self.path)
         if not m: return self.change(False)
         if not self.ok(): return self.send(401, "Sign in first")
@@ -411,4 +401,8 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, f, *a):
         if not getattr(self, "path", None): return   # the connection closed before it asked for anything
         print(self.command, self.path.split("?")[0], a[1] if len(a) > 1 else "", flush=True) if self.path != "/healthz" and not self.path.startswith(("/api/all", "/api/read/", "/api/queue/", "/api/build/", "/api/worker", "/api/imports/")) else None
-if __name__ == "__main__": ThreadingHTTPServer(("", int(os.environ.get("PORT", "8080"))), H).serve_forever()
+def leave(*_):
+    """Told to stop: every record is already on disk, so finish what is being written and go."""
+    def bye(): time.sleep(1); LOCK.acquire(timeout=5); os._exit(0)
+    threading.Thread(target=bye, daemon=True).start()
+if __name__ == "__main__": signal.signal(signal.SIGTERM, leave); redraw(); ThreadingHTTPServer(("", int(os.environ.get("PORT", "8080"))), H).serve_forever()

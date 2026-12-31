@@ -1,6 +1,13 @@
 {{- /*
-Tapestry approvals: one page for every Tapestry project (style, characters,
-locations, key objects). Standard-library Python on SUSE BCI; no image of ours.
+Tapestry: one page for every project (style, characters, locations, key objects,
+scenes). Standard-library Python on SUSE BCI; no image of ours.
+
+TWO PARTS, one volume. tapestry-approvals serves the page, keeps the choices, takes
+uploads and draws. tapestry-runner reads chapters and builds the tabs. The page
+passes those requests on to it. Either can be updated while the other works:
+the runner finishes the chapters it is on before it stops (up to 30 minutes),
+builds carry on from saved answers, and unfinished drawings are asked for again.
+A change to server.py or intake.py alone doesn't restart the runner.
 
 CONTENT IS NOT IN GIT (this repo is public, the books are not). The page, book
 data and pictures sit on the volume under /data/site, copied in with:
@@ -17,8 +24,9 @@ systemd unit on scratch, which signs in with a key derived from session_key.
 SECRET (out of band): tapestry-approvals, keys pin (6+ digits) and session_key
 (32+ characters). Changing either signs every browser out.
 
-EXPOSURE: ClusterIP only. Reached through the tunnel rule for
-tesladash.ash4d.com in 23-cloudflare-tunnel (temporary, Rick 2026-12-30).
+EXPOSURE: ClusterIP only. tapestry.ash4d.com reaches the page through the tunnel
+(23-cloudflare-tunnel). The runner is not exposed, and wants a key derived from
+session_key.
 */ -}}
 {{- if .Values.approvals.enabled }}
 apiVersion: v1
@@ -41,6 +49,8 @@ data:
     {{- .Files.Get "files/approvals/builder.py" | nindent 4 }}
   extra.py: |
     {{- .Files.Get "files/approvals/extra.py" | nindent 4 }}
+  runner.py: |
+    {{- .Files.Get "files/approvals/runner.py" | nindent 4 }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -108,6 +118,8 @@ spec:
         - name: OPENROUTER_API_KEY
           valueFrom:
             secretKeyRef: {name: tapestry-openrouter, key: OPENROUTER_API_KEY}
+        - name: RUNNER_URL
+          value: http://tapestry-runner:8081
         - name: RENDER_DAILY_MAX
           value: {{ .Values.approvals.renderDailyMax | quote }}
         ports:
@@ -140,6 +152,106 @@ spec:
       - name: data
         persistentVolumeClaim:
           claimName: tapestry-approvals-data
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tapestry-runner
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: tapestry-runner
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: tapestry-runner
+  template:
+    metadata:
+      labels:
+        app: tapestry-runner
+      annotations:
+        checksum/runner: {{ printf "%s%s%s%s%s" (.Files.Get "files/approvals/runner.py") (.Files.Get "files/approvals/extra.py") (.Files.Get "files/approvals/builder.py") (.Files.Get "files/approvals/reader.py") (.Files.Get "files/approvals/library.py") | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Time to finish the chapters being read.
+      terminationGracePeriodSeconds: 1800
+      # The volume is ReadWriteOnce, so both parts have to be on one node.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app: tapestry-approvals
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: runner
+        image: {{ .Values.approvals.image }}
+        imagePullPolicy: IfNotPresent
+        command: ["python3", "-B", "/app/runner.py"]
+        env:
+        - name: APPROVALS_KEY
+          valueFrom:
+            secretKeyRef: {name: tapestry-approvals, key: session_key}
+        - name: OPENROUTER_API_KEY
+          valueFrom:
+            secretKeyRef: {name: tapestry-openrouter, key: OPENROUTER_API_KEY}
+        ports:
+        - name: http
+          containerPort: 8081
+        readinessProbe:
+          httpGet: {path: /healthz, port: http}
+          periodSeconds: 5
+        livenessProbe:
+          httpGet: {path: /healthz, port: http}
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 6
+        resources:
+          requests: {cpu: 10m, memory: 64Mi}
+          limits: {cpu: "1", memory: 1Gi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        volumeMounts:
+        - name: app
+          mountPath: /app
+          readOnly: true
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: app
+        configMap:
+          name: tapestry-approvals
+      - name: data
+        persistentVolumeClaim:
+          claimName: tapestry-approvals-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tapestry-runner
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: tapestry-runner
+spec:
+  selector:
+    app: tapestry-runner
+  ports:
+  - name: http
+    port: 8081
+    targetPort: http
 ---
 apiVersion: v1
 kind: Service
