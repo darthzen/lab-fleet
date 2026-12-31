@@ -26,12 +26,8 @@ data:
       # tesla-dash (31-tesla-dash): straight to the ClusterIP Service, no
       # Traefik and no LAN name, so the tunnel is its only way in. No Access
       # yet (the car must load it login-free); see that bundle's fleet.yaml.
-      # TEMPORARY (Rick, 2026-12-30): points at the Tapestry approvals page
-      # (32-concierge/templates/approvals.yaml, PIN sign-in) so he can use it on
-      # the car's screen. The dashboard still runs; to bring it back, restore
-      # service: http://tesladash.tesla-dash.svc.cluster.local:8080
       - hostname: tesladash.ash4d.com
-        service: http://tapestry-approvals.concierge.svc.cluster.local:8080
+        service: http://tesladash.tesla-dash.svc.cluster.local:8080
       # Tapestry approvals (32-concierge/templates/approvals.yaml): public by
       # Rick's request, 2026-12-30, straight to the ClusterIP Service. Its own
       # PIN sign-in is the gate. Only this service: pipeline-mcp's /review stays
