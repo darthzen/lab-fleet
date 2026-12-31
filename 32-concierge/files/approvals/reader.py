@@ -189,12 +189,12 @@ def recent(project):
             except Exception: pass
     return [{"id": j["id"], "book": j["book"], "chapter": j["chapter"], "models": len(j["models"]), "state": j["state"], "kept": sum(f.get("verdict") == "good" for f in j["facts"]), "at": j["at"]} for j in sorted(L, key=lambda j: j["at"], reverse=True) if j["project"] == project][:12]
 def renumber(project, to):
-    """Keeps saved runs pointing at the right book after books are moved or removed."""
+    """Keeps saved runs pointing at the right book after books are moved, removed or split. `to` maps a book, or is asked (book, chapter)."""
     for f in os.listdir(DIR):
         try: j = json.load(open(f"{DIR}/{f}"))
         except Exception: continue
-        if j["project"] == project and j["book"] in to:
-            b = to[j["book"]]; JOBS.pop(j["id"], None)
+        if j["project"] == project and (callable(to) or j["book"] in to):
+            b = to(j["book"], j["chapter"]) if callable(to) else to[j["book"]]; JOBS.pop(j["id"], None)
             if b is None: os.remove(f"{DIR}/{f}")
             elif b != j["book"]: j["book"] = b; json.dump(j, open(f"{DIR}/{f}", "w"))
     index()
