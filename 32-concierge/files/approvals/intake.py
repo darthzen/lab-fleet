@@ -70,7 +70,7 @@ def units(files, tmp, depth=0):
     return sorted(U, key=lambda u: natural(u["title"])), left
 class Html(html.parser.HTMLParser):
     BLOCK = {"p", "div", "li", "blockquote", "br", "tr", "section", "article", "h1", "h2", "h3", "h4", "h5", "h6", "body", "td", "pre", "hr"}
-    def __init__(s): super().__init__(convert_charrefs=True); s.out = []; s.buf = ""; s.h = 0; s.mute = 0
+    def __init__(s, marks=None): super().__init__(convert_charrefs=True); s.out = []; s.buf = ""; s.h = 0; s.mute = 0; s.marks = dict(marks or {})
     def flush(s):
         t = re.sub(r"\s+", " ", s.buf).strip(); s.buf = ""
         if t:
@@ -79,6 +79,8 @@ class Html(html.parser.HTMLParser):
             s.join = bool(s.h)
     join = False
     def handle_starttag(s, t, a):
+        for k, v in a if s.marks else ():
+            if k in ("id", "name") and v in s.marks: s.flush(); s.out.append(("s", s.marks.pop(v)))   # a chapter that starts partway through a file
         if t in ("script", "style", "head", "title", "nav"): s.mute += 1
         elif t in s.BLOCK:
             s.flush()
@@ -90,7 +92,7 @@ class Html(html.parser.HTMLParser):
             if t in ("h1", "h2", "h3"): s.h = max(0, s.h - 1)
     def handle_data(s, d):
         if not s.mute: s.buf += d
-def blocks_html(t): p = Html(); p.feed(t); p.flush(); return p.out
+def blocks_html(t, marks=None): p = Html(marks); p.feed(t); p.flush(); return p.out
 def decode(b):
     for e in ("utf-8-sig", "cp1252"):
         try: return b.decode(e)
@@ -102,26 +104,31 @@ def epub(path):
     with zipfile.ZipFile(path) as z:
         def xml(n): return ET.fromstring(z.read(n))
         opf = next(e.get("full-path") for e in xml("META-INF/container.xml").iter() if tag(e) == "rootfile"); base = posixpath.dirname(opf); R = xml(opf); at = lambda h: posixpath.normpath(posixpath.join(base, urllib.parse.unquote(h.split("#")[0])))
-        meta = lambda n: next((e.text.strip() for e in R.iter() if tag(e) == n and e.text and e.text.strip()), ""); M = {e.get("id"): e for e in R.iter() if tag(e) == "item"}; spine = [M[e.get("idref")] for e in R.iter() if tag(e) == "itemref" and e.get("idref") in M and e.get("linear") != "no"]; toc = {}
+        meta = lambda n: next((e.text.strip() for e in R.iter() if tag(e) == n and e.text and e.text.strip()), ""); M = {e.get("id"): e for e in R.iter() if tag(e) == "item"}; parts = {}; spine = [M[e.get("idref")] for e in R.iter() if tag(e) == "itemref" and e.get("idref") in M and e.get("linear") != "no"]; toc = {}
         for e in M.values():
             try:
                 f = at(e.get("href")); d = posixpath.dirname(f); to = lambda h: posixpath.normpath(posixpath.join(d, urllib.parse.unquote(h.split("#")[0])))
+                def note(h, l): toc.setdefault(to(h), l); parts.setdefault(to(h), {}).setdefault(urllib.parse.unquote(h.partition("#")[2]), l)
                 if e.get("media-type") == "application/x-dtbncx+xml":
                     for n in xml(f).iter():
-                        if tag(n) == "navPoint": toc.setdefault(to(next(c.get("src") for c in n if tag(c) == "content")), " ".join("".join(next(c for c in n if tag(c) == "navLabel").itertext()).split()))
+                        if tag(n) == "navPoint": note(next(c.get("src") for c in n if tag(c) == "content"), " ".join("".join(next(c for c in n if tag(c) == "navLabel").itertext()).split()))
                 elif "nav" in (e.get("properties") or "").split():
                     for n in xml(f).iter():
-                        if tag(n) == "a" and n.get("href"): toc.setdefault(to(n.get("href")), " ".join("".join(n.itertext()).split()))
+                        if tag(n) == "a" and n.get("href"): note(n.get("href"), " ".join("".join(n.itertext()).split()))
             except (KeyError, StopIteration, ET.ParseError): pass
         B = []
         for e in spine:
-            try: b = blocks_html(decode(z.read(at(e.get("href")))))
+            f = at(e.get("href")); t = toc.get(f); own = {k: l for k, l in parts.get(f, {}).items() if k and HEAD.match(l)}; own = own if len(own) > 1 else {}   # several chapters in one file
+            try: b = blocks_html(decode(z.read(f)), own)
             except KeyError: continue
-            t = toc.get(at(e.get("href")))
-            if t:
-                k = re.sub(r"\W+", "", t).lower(); i = next((i for i, (h, x) in enumerate(b[:4]) if (y := re.sub(r"\W+", "", x).lower()) and len(x) < 120 and (y in k or k in y)), None); B.append(("s", t)); b = [x for j, x in enumerate(b) if j != i] if i is not None else b
+            if t and not (own and t in own.values()): b.insert(0, ("s", t))
+            for n in [n for n, (h, _) in enumerate(b) if h == "s"][::-1]:   # the heading itself, when it only repeats the contents entry
+                k = re.sub(r"\W+", "", b[n][1]).lower(); i = next((i for i, (h, x) in enumerate(b[n + 1:n + 5], n + 1) if h != "s" and (y := re.sub(r"\W+", "", x).lower()) and len(x) < 120 and (y in k or k in y)), None)
+                if i is not None: del b[i]
             B += b
-        return meta("title"), meta("creator"), B
+        a = next((i for i, (_, x) in enumerate(B) if re.search(r"\*\*\* ?START OF (THE|THIS) PROJECT", x)), -1); n = next((i for i, (_, x) in enumerate(B) if i > a and re.search(r"\*\*\* ?END OF (THE|THIS) PROJECT", x)), len(B))
+        if a >= 0: B = [x for x in B[:a] if x[0] == "s"][-1:] + B[a + 1:n]   # Project Gutenberg's notice and license aren't part of the book
+        return meta("title"), meta("creator"), [x for x in B if not re.fullmatch(r"(\d{4}m|\[?(Illustration|\d{1,4})\]?)", x[1]) or x[0] == "s"]
 def docx(path):
     with zipfile.ZipFile(path) as z: R = ET.fromstring(z.read("word/document.xml"))
     B = []
@@ -208,9 +215,18 @@ def chapters(B):
             if words(cur) > 4000: best.append((f"Part {len(best) + 1}", cur, "")); cur = []
         if cur and (words(cur) > 400 or not best): best.append((f"Part {len(best) + 1}", cur, ""))
     return {f"ch{n:02d}": {"label": l, "paragraphs": {f"ch{n:02d}.p{k:03d}": x for k, x in enumerate(P, 1)}, **({"before": b} if b else {})} for n, (l, P, b) in enumerate(best, 1)}
+def opening(C, title):
+    """A first section named after the book is its title page, or chapter one under the book's name."""
+    k = next(iter(C), None); same = lambda s: re.sub(r"\W+", "", s).lower(); c = C.get(k)
+    if not c or len(C) < 4 or not title or same(c["label"])[:12] != same(title)[:12]: return C
+    P = list(c["paragraphs"].items()); L = list(C.items())
+    if sum(len(p.split()) for _, p in P) < 400:
+        n = {k: v for k, v in L[1:]}; j = L[1][0]; n[j] = {**n[j], "before": (" / ".join(p for _, p in P)[:600] + " | " + n[j].get("before", ""))[:800]}; return n
+    if HEAD.match(P[0][1]) and len(P[0][1]) < 120: C[k] = {**c, "label": P[0][1][:90], "paragraphs": dict(P[1:])}
+    return C
 def read_text(path):
     """-> (title, author, chapters)"""
     e = os.path.splitext(path)[1].lower(); t, a, B = epub(path) if e == ".epub" else docx(path) if e == ".docx" else ("", "", blocks_html(decode(open(path, "rb").read()))) if e in (".html", ".htm", ".xhtml") else plain(path)
-    C = chapters(B)
+    C = opening(chapters(B), t)
     if sum(len(p.split()) for c in C.values() for p in c["paragraphs"].values()) < 100: raise ValueError("There is no readable text in it. It may be copy-protected.")
     return t, a, C
