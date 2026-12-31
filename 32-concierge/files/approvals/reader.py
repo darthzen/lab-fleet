@@ -160,8 +160,10 @@ def worker():
             if ROW[0] >= 4 and Q["items"] and not Q["paused"]: Q["paused"] = "Four chapters in a row got no answer from any model: " + (job["models"][0].get("error") or "no reason given")
             go = x["project"] in Q.get("then", []) and not active(x["project"])
             if go: Q["then"].remove(x["project"])
+            # each finished book refreshes the tabs while the rest is still being read
+            part = not go and x["project"] in Q.get("then", []) and not any(y["project"] == x["project"] and y["book"] == x["book"] for y in Q["items"])
             save(); CV.notify_all()
-        if go: import builder; builder.start(x["project"])
+        if go or part: import builder; builder.start(x["project"], True)
 def forget(project):
     """Clears a deleted project's readings."""
     for f in os.listdir(DIR):
