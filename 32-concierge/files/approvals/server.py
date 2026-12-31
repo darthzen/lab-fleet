@@ -219,6 +219,7 @@ class H(BaseHTTPRequestHandler):
         with open(f, "rb") as h: self.send(200, h.read(), t, "no-cache" if t == "application/json" else "private, max-age=3600")
     def do_GET(self):
         path, _, q = self.path.partition("?")
+        if self.headers.get("X-Forwarded-Proto") == "http" and re.fullmatch(r"[a-z0-9.-]+\.ash4d\.com", self.headers.get("Host", "")): return self.send(301, "", extra=(("Location", f"https://{self.headers['Host']}{self.path}"),))   # the sign-in cookie only works over https
         if path == "/healthz": return self.send(200, "ok")
         if path == "/sw.js": return self.send(200, SW, "text/javascript")
         if path.startswith("/api/worker/"):
