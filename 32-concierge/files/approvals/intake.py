@@ -9,6 +9,14 @@ SKIP = re.compile(r"^\W*(copyright|contents|table of contents|title page|cover|d
 def natural(s): return [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", s)]
 def clean(name):
     s = os.path.splitext(os.path.basename(name.rstrip("/")))[0]; s = re.sub(r"[_]+", " ", s); s = re.sub(r"\((nk|retail|epub|v?\d[\d.]*)\)|\[[^\]]*\]", "", s, flags=re.I); return re.sub(r"\s+", " ", s).strip(" -") or "Untitled"
+def number(t):
+    """The book's place in its series, if the title says: 7 for 'Cradle Book 7 - Uncrowned'."""
+    m = re.search(r"(?:\bbooks?|\bvolume|\bvol\.?|#)\s*#?(\d{1,3})\b", t, re.I) or re.match(r"(\d{1,3})\s*[-–—.]+\s+\S", t); return int(m.group(1)) if m else None
+def bare(t):
+    """A book's own title, without the series and number around it: 'Cradle Book 7 - Uncrowned' is 'Uncrowned'."""
+    n = r"(?:books?|volume|vol\.?|part|#)\s*#?\d{1,3}(?:\.\d)?"
+    s = re.sub(rf"^(?:.{{0,60}}?[\s,(\[:–—-]+)?{n}\s*[)\]]?\s*[-–—:.,]+\s*(?=\S*[^\W\d])", "", t, flags=re.I); s = re.sub(rf"\s*[(\[][^()\[\]]{{0,60}}?{n}\s*[)\]]\s*$", "", s, flags=re.I)
+    return re.sub(r"^\d{1,3}\s*[-–—.]+\s+(?=\S*[^\W\d])", "", s).strip() or t
 def junk(p): return any(x.startswith((".", "__MACOSX")) for x in p.replace("\\", "/").split("/")) or os.path.basename(p) in ("Thumbs.db", "desktop.ini")
 def unzip(path, to):
     """Unpacks plain files only, inside `to`, up to a size limit."""
@@ -121,21 +129,23 @@ def chapters(B):
     """blocks -> {ch01: {label, paragraphs}}. Contents entries first, then 'Chapter N' lines, then headings, then even parts."""
     words = lambda P: sum(len(x.split()) for x in P)
     def cut(test, num=False):
-        S = []
+        S = []; lost = []
         for k, t in (marked if num else B):
             if test(k, t): S.append([t.strip(" *#"), []])
             elif S: S[-1][1].append(t)
+            else: lost.append(t)
         T = []
         for l, P in S:
             if words(P) < 150 and T and T[-1][2] and not HEAD.match(T[-1][0]): pass
             T.append([l, P, words(P) < 60])
-        out = []; lead = ""
+        out = []; lead = ""; pre = [" / ".join(lost)[:300]] if lost else []   # short sections before a chapter, such as a title page: kept as a clue, never read as story
         for l, P, tiny in T:
+            if tiny or words(P) < 150 or SKIP.match(l): pre.append(" / ".join([l, *P])[:200])
             if tiny: lead = l if HEAD.match(l) and not re.match(r"\W*(part|book)\b", l, re.I) else ""; continue
             if re.fullmatch(r"(\d{1,3}|[IVXLC]{1,7})\.?", l.strip()): l = "Chapter " + l.strip(" .")
             elif lead and not HEAD.match(l) and not re.match(r"\d", l): l = f"{lead}: {l}"
             lead = ""
-            if not SKIP.match(l) and words(P) >= 150: out.append((l[:90], P))
+            if not SKIP.match(l) and words(P) >= 150: out.append((l[:90], P, " | ".join(pre)[:800])); pre = []
         return out
     total = words([t for k, t in B if k != "s"]); best = []
     def number(t):
@@ -149,14 +159,14 @@ def chapters(B):
     marked = [("n" if i in run and k != "s" else k, t) for i, (k, t) in enumerate(B)]
     for num, test in enumerate((lambda k, t: k == "s", lambda k, t: k != "s" and len(t) < 110 and HEAD.match(t) and (k == "h" or len(t.split()) < 12), lambda k, t: k == "h", lambda k, t: k == "n")):
         C = cut(test, num == 3)
-        if len(C) >= 3 and words([x for _, P in C for x in P]) > .75 * total and total / len(C) < 25000: best = C; break
+        if len(C) >= 3 and words([x for _, P, _ in C for x in P]) > .75 * total and total / len(C) < 25000: best = C; break
     if not best:
         P = [t for k, t in B if k == "p"]; best = []; cur = []
         for x in P:
             cur.append(x)
-            if words(cur) > 4000: best.append((f"Part {len(best) + 1}", cur)); cur = []
-        if cur and (words(cur) > 400 or not best): best.append((f"Part {len(best) + 1}", cur))
-    return {f"ch{n:02d}": {"label": l, "paragraphs": {f"ch{n:02d}.p{k:03d}": x for k, x in enumerate(P, 1)}} for n, (l, P) in enumerate(best, 1)}
+            if words(cur) > 4000: best.append((f"Part {len(best) + 1}", cur, "")); cur = []
+        if cur and (words(cur) > 400 or not best): best.append((f"Part {len(best) + 1}", cur, ""))
+    return {f"ch{n:02d}": {"label": l, "paragraphs": {f"ch{n:02d}.p{k:03d}": x for k, x in enumerate(P, 1)}, **({"before": b} if b else {})} for n, (l, P, b) in enumerate(best, 1)}
 def read_text(path):
     """-> (title, author, chapters)"""
     e = os.path.splitext(path)[1].lower(); t, a, B = epub(path) if e == ".epub" else docx(path) if e == ".docx" else ("", "", blocks_html(decode(open(path, "rb").read()))) if e in (".html", ".htm", ".xhtml") else plain(path)

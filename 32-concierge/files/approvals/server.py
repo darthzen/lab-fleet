@@ -302,6 +302,13 @@ class H(BaseHTTPRequestHandler):
             try: code, out = library.order(m.group(1), [int(x) for x in json.loads(b)["order"]])
             except (ValueError, KeyError, TypeError): code, out = 400, "That order didn't make sense."
             return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
+        m = re.fullmatch(r"/api/library/([a-z0-9-]{1,60})/(\d{1,3})/(split|name|guess)", self.path)
+        if m:
+            b = self.body(200000)
+            if b is None: return
+            try: r = json.loads(b); code, out = library.guess(m.group(1), int(m.group(2))) if m.group(3) == "guess" else library.split(m.group(1), int(m.group(2)), r["parts"]) if m.group(3) == "split" else library.rename(m.group(1), int(m.group(2)), r["title"])
+            except (ValueError, KeyError, TypeError): code, out = 400, "That didn't make sense. Reload and try again."
+            return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
         if self.path == "/api/import":
             b = self.body(8 << 20)
             if b is None: return

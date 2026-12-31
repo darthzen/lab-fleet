@@ -1,7 +1,7 @@
 """Projects and books added from the page: uploads and lab folders in, chapters out.
 Ebooks and text are read here. PDFs, scanned pages and lab folders wait for the lab worker
 (tools-v2/approvals_worker.py), which asks for work with a key made from the session key."""
-import hashlib, hmac, json, os, re, secrets, shutil, tarfile, threading, time
+import hashlib, hmac, json, os, re, secrets, shutil, tarfile, threading, time, urllib.parse, urllib.request
 import intake
 D = os.environ.get("DATA_DIR", "/data"); SITE = D + "/site"; BOOKS = D + "/books"; IN = D + "/incoming"; MAX = 3 << 30
 WORKER = hmac.new(os.environ["APPROVALS_KEY"].encode(), b"worker", hashlib.sha256).hexdigest()
@@ -22,7 +22,7 @@ def projects():
     for p in L:
         p["static"] = bool(p.get("ready")); m = load(f"{D}/built/{p['id']}/meta.json")
         if m: p["ready"] = True; p.update({k: m[k] for k in ("scene", "recommended", "why") if m.get(k)})
-    for p in L: b = [x["title"] for x in added(p["id"])]; p["added"] = [len(p["books"]) + i + 1 for i in range(len(b))]; p["books"] = p["books"] + b
+    for p in L: b = [x["title"] for x in added(p["id"])]; p["added"] = [len(p["books"]) + i + 1 for i in range(len(b))]; p["books"] = p["books"] + b; p["nums"] = [x.get("num") for x in added(p["id"])]
     return L
 def find(pid): return next((p for p in projects() if p["id"] == pid), None)
 def text(pid, n):
@@ -102,7 +102,7 @@ def finish(j, n, r):
         if b["state"] in ("done", "failed"): return
         if r.get("error"): b.update(state="failed", error=r["error"])
         else:
-            C = r["chapters"]; b.update(title=(r.get("title") or b["title"])[:120], state="done", chapters=len(C), words=sum(len(p.split()) for c in C.values() for p in c["paragraphs"].values())); dump(f"{IN}/{j['id']}/b{n}.json", {"title": b["title"], "chapters": C})
+            C = r["chapters"]; b.update(num=intake.number(r.get("title") or "") or intake.number(b["title"]), title=intake.bare(r.get("title") or b["title"])[:120], state="done", chapters=len(C), words=sum(len(p.split()) for c in C.values() for p in c["paragraphs"].values())); dump(f"{IN}/{j['id']}/b{n}.json", {"title": b["title"], "num": b["num"], "chapters": C})
             if r.get("author") and j["project"] in STORE["projects"] and not STORE["projects"][j["project"]].get("author"):
                 with LOCK: STORE["projects"][j["project"]]["author"] = r["author"][:80]; WRITE()
         for k, x in enumerate(j["books"]):
@@ -177,6 +177,53 @@ def order(pid, want):
     if any(j["project"] == pid and j["state"] in ("sorting", "reading") for j in JOBS.values()): return 409, "Books are still being read into this project. Set the order once that finishes."
     if reading_now(pid): return 409, BUSY
     return arrange(pid, p, want)
+def catalog(q):
+    """Titles from Open Library, free and without a key. Only a check on spelling, so any trouble means none."""
+    try: D = json.load(urllib.request.urlopen(urllib.request.Request("https://openlibrary.org/search.json?" + urllib.parse.urlencode({"q": q[:150], "limit": 20, "fields": "title,author_name,first_publish_year"}), headers={"User-Agent": "Tapestry/1.0"}), timeout=8))["docs"]
+    except Exception: return []
+    return [f"{d.get('title')} by {', '.join(d.get('author_name') or ['?'])[:80]} ({d.get('first_publish_year', '?')})" for d in D]
+GUESS = """One file may hold several novels bound together. You get the project it belongs to, the file's title, its chapters in order with the words just before and at the start of each, and titles from a library catalog. List the separate books in reading order. start: the id of the chapter each one begins with; the first book begins with the first chapter. A new book usually shows as a title page or an ending just before a chapter, or chapter numbers starting over; numbered parts of one novel are not separate books. title: the book's own title alone, with no series name or number, as its title page gives it; if the file never says, use what you surely know of this series or the catalog; if you are not sure, leave it empty. source: where the title came from. If it is all one novel, list just one."""
+GUESS_S = {"type": "object", "additionalProperties": False, "required": ["books"], "properties": {"books": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["start", "title", "source"], "properties": {"start": {"type": "string"}, "title": {"type": "string"}, "source": {"type": "string", "enum": ["the file", "known series", "catalog", "unsure"]}}}}}}
+def guess(pid, n):
+    """Where the books inside one file start and what they're called, for the person to check."""
+    import builder, extra
+    p = find(pid)
+    if not p or n not in p["added"]: return 404, "That book isn't here."
+    if not builder.KEY: return 503, "Finding titles isn't set up here."
+    b = added(pid)[p["added"].index(n)]; C = b["chapters"]; ids = list(C); j = extra.Job(pid); tail = ""; L = []
+    for c in ids:
+        P = list(C[c]["paragraphs"].values()); L.append(f"[{c}] {C[c]['label']} ({sum(len(x.split()) for x in P)} words)\n  before: {(tail + ' | ' + C[c].get('before', ''))[-700:]}\n  starts: {' '.join(P[:2])[:160]}"); tail = " / ".join(P[-8:])[-300:]
+    try: r = j.ask(builder.WRITER, GUESS, f"PROJECT: {p['name']}{' by ' + p['author'] if p.get('author') else ''}\nFILE TITLE: {b['title']}\nOTHER BOOKS HERE: {'; '.join(t for k, t in enumerate(p['books'], 1) if k != n)}\n\nCATALOG\n" + "\n".join(catalog(f"{b['title']} {p.get('author', '')}") + catalog(f"{p['name']} {p.get('author', '')}")) + "\n\nCHAPTERS\n" + "\n".join(L), GUESS_S, "medium")
+    except Exception as x: print("guess", pid, n, repr(x)[:200], flush=True); return 502, "The titles couldn't be found. You can still type them."
+    finally: j.pool.shutdown(wait=False, cancel_futures=True)
+    B = [x for x in r["books"] if x["start"] in C]; at = [ids.index(x["start"]) for x in B]
+    if not B or at[0] or at != sorted(set(at)): return 502, "The titles couldn't be found. You can still type them."
+    return 200, {"books": [{"at": a, "title": intake.bare(x["title"].strip())[:120], "source": x["source"]} for a, x in zip(at, B)]}
+def split(pid, n, parts):
+    """One added book becomes several, cut between chapters. Chapters keep their ids, so what was already read stays with them."""
+    p = find(pid)
+    if not p or n not in p["added"]: return 404, "Only books added on this page can be split."
+    if any(j["project"] == pid and j["state"] in ("sorting", "reading") for j in JOBS.values()): return 409, "Books are still being read into this project. Split it once that finishes."
+    if reading_now(pid): return 409, BUSY
+    with CV:
+        k = mine(pid)[p["added"].index(n)]; d = f"{BOOKS}/{pid}"; b = load(f"{d}/{k}.json"); C = list(b["chapters"]); at = [C.index(str(x["start"])) for x in parts]; T = [re.sub(r"\s+", " ", str(x["title"])).strip()[:120] for x in parts]
+        if not 2 <= len(at) <= 40 or at[0] or at != sorted(set(at)): return 400, "Pick at least one chapter, after the first, where a new book starts."
+        if not all(T): return 400, "Give each book a title."
+        m = len(at) - 1; whose = {c: str(n + sum(i >= a for a in at) - 1) for i, c in enumerate(C)}
+        dump(f"{d}/whole-{int(time.time())}.json", b)   # the book as it was, in case a cut has to be undone
+        for x in reversed(mine(pid)):
+            if x > k: os.replace(f"{d}/{x}.json", f"{d}/{x + m}.json")
+        for i in range(m, -1, -1): dump(f"{d}/{k + i}.json", {**b, "title": T[i], "num": None, "chapters": {c: b["chapters"][c] for c in C[at[i]:(at + [None])[i + 1]]}})
+        import reader; reader.renumber(pid, lambda x, c: whose.get(c, x) if int(x) == n else str(int(x) + m) if int(x) > n else x)
+    return 200, {"ok": 1}
+def rename(pid, n, title):
+    p = find(pid); t = re.sub(r"\s+", " ", str(title)).strip()[:120]
+    if not p or n not in p["added"]: return 404, "Only books added on this page can be renamed."
+    if not t: return 400, "Give the book a title."
+    with CV:
+        f = f"{BOOKS}/{pid}/{mine(pid)[p['added'].index(n)]}.json"; b = load(f); dump(f, {**b, "title": t}); g = f"{D}/built/{pid}/meta.json"; m = load(g)
+        if m and m.get("titles") == p["books"]: m["titles"][n - 1] = t; dump(g, m)   # a new name is no reason to build again
+    return 200, {"ok": 1}
 def current(pid): L = [j for j in JOBS.values() if j["project"] == pid and j["state"] != "uploading"]; return show(max(L, key=lambda j: j["at"])) if L else {}
 def begin(store, write, lock):
     global STORE, WRITE, LOCK
