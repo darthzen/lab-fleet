@@ -2,7 +2,7 @@
 Standard library only. The page, book data and pictures live in /data/site and are
 copied in out of band (this repo is public; the books are not). See templates/approvals.yaml."""
 import base64, hashlib, hmac, json, os, re, secrets, threading, time, urllib.parse, urllib.request
-import builder, library, reader
+import builder, extra, library, reader
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 D = os.environ.get("DATA_DIR", "/data"); SITE = os.path.realpath(D + "/site"); UP = D + "/uploads"; DB = D + "/db.json"
 PIN = os.environ.get("APPROVALS_PIN", "").strip()  # unset: no sign-in
@@ -47,9 +47,11 @@ def write():
     os.replace(tmp, DB)
 CACHE = {}
 def data(path):
-    f = builder.path(path); t = os.path.getmtime(f)
-    if CACHE.get(f, (0,))[0] != t: CACHE[f] = (t, json.load(open(f, encoding="utf-8")))
-    return CACHE[f][1]
+    f = builder.path(path); m = re.match(r"(?:data|prompts)/([a-z0-9-]+?)(?:-scenes|-places)?\.json$", path); x = m and extra.file(m.group(1)); own = bool(x) and os.path.exists(x)
+    t = (os.path.exists(f) and os.path.getmtime(f), own and os.stat(x).st_mtime_ns)
+    if not t[0] and not (own and path.endswith("-places.json")): raise FileNotFoundError(f)
+    if CACHE.get(path, (0,))[0] != t: b = json.load(open(f, encoding="utf-8")) if t[0] else {}; CACHE[path] = (t, extra.lay(path, b) if own else b)
+    return CACHE[path][1]
 def picture(project, style, it, book):
     """The approved picture of this thing in this style, else its newest, best from the same book."""
     d = STORE["decisions"].get(f"{project}~{style}~{it['id']}", {}); ref = d.get("picture") if d.get("status") == "approved" else None
@@ -120,7 +122,7 @@ def moment(project, item, style, note):
     if young: t += " Some of these may be young people: draw them at the age described, fully dressed in ordinary covering clothes, with no glamour styling."
     return t + " Show danger without gore." + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal. Landscape 3:2.", "3:2", refs
 library.begin(STORE, lambda: write(), LOCK)
-reader.begin(); builder.begin()
+reader.begin(); builder.begin(); extra.begin()
 def prompt(project, item, style, book, note):
     """The picture is asked for from the book's own description, never by name."""
     if item.startswith(("sc-", "my-")): return moment(project, item, style, note)
@@ -226,6 +228,8 @@ class H(BaseHTTPRequestHandler):
             return self.file(UP, f) if f else self.send(404, "Not found")
         m = re.fullmatch(r"/api/build/([a-z0-9-]{1,60})", path)
         if m: return self.js(builder.status(m.group(1)))
+        m = re.fullmatch(r"/data/([a-z0-9-]{1,60}?)(?:-scenes|-places)?\.json", path)
+        if m and os.path.exists(extra.file(m.group(1))): return self.js(data(path[1:]))
         m = re.fullmatch(r"/data/([a-z0-9-]{1,70})\.json", path); f = m and builder.path(path[1:])
         if f and f.startswith(builder.OUT) and os.path.exists(f): return self.file(builder.OUT, os.path.relpath(f, builder.OUT))
         m = re.fullmatch(r"/((?:data|img|art|samples)/[A-Za-z0-9_/.-]+)", path)
@@ -285,6 +289,13 @@ class H(BaseHTTPRequestHandler):
             if self.body(1000) is None: return
             code, out = reader.stop(m.group(1)) if m.group(2) == "stop" else reader.resume()
             return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
+        m = re.fullmatch(r"/api/extra(?:/([a-z0-9-]{1,60})/([a-z0-9-]{1,120}))?", self.path)
+        if m:
+            b = self.body(20000)
+            if b is None: return
+            try: code, out = extra.again(m.group(1), m.group(2)) if m.group(1) else extra.add(json.loads(b))
+            except (ValueError, KeyError, TypeError): code, out = 400, "That couldn't be added."
+            return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
         if self.path == "/api/render":
             b = self.body(65536)
             if b is None: return
@@ -340,6 +351,10 @@ class H(BaseHTTPRequestHandler):
         if not 0 < n <= 24 << 20: return self.send(413, "That piece is too large.")
         code, out = library.part(m.group(1), int(m.group(2)), int(m.group(3)), self.rfile, n); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
     def do_DELETE(self):
+        m = re.fullmatch(r"/api/extra/([a-z0-9-]{1,60})/([a-z0-9-]{1,120})", self.path)
+        if m:
+            if not self.ok(): return self.send(401, "Sign in first")
+            code, out = extra.remove(m.group(1), m.group(2)); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
         m = re.fullmatch(r"/api/library/([a-z0-9-]{1,60})(?:/(\d{1,3}))?", self.path)
         if not m: return self.change(False)
         if not self.ok(): return self.send(401, "Sign in first")

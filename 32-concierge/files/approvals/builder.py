@@ -386,12 +386,13 @@ def stop(pid):
 def status(pid):
     st = RUN[pid].st if pid in RUN else library.load(f"{WORK}/{pid}/status.json", {}); m = meta(pid); return {**st, "names": STEPS, "built": m.get("at"), "counts": m.get("counts"), "stale": stale(pid) if not active(pid) else False}
 def forget(pid):
+    import extra; extra.forget(pid)
     RUN.pop(pid, None); shutil.rmtree(f"{OUT}/{pid}", True); shutil.rmtree(f"{WORK}/{pid}", True)
 def worker():
     while True:
         with CV: CV.wait_for(lambda: LINE); pid = LINE.pop(0); j = RUN[pid]
         t0 = time.time(); j.st.update(state="working", at=t0); j.save()
-        try: build(j); j.st.update(state="done", error="")
+        try: build(j); j.st.update(state="done", error=""); import extra; extra.rebuilt(pid)
         except Stopped: j.st.update(state="stopped", error="")
         except ValueError as x: j.st.update(state="failed", error=str(x)[:200])
         except RuntimeError as x: j.st.update(state="failed", error=f"The model didn't answer: {x}. What's finished is kept, so trying again picks up from here.")
