@@ -52,12 +52,21 @@ def data(path):
     if not t[0] and not (own and path.endswith("-places.json")): raise FileNotFoundError(f)
     if CACHE.get(path, (0,))[0] != t: b = json.load(open(f, encoding="utf-8")) if t[0] else {}; CACHE[path] = (t, extra.lay(path, b) if own else b)
     return CACHE[path][1]
-def picture(project, style, it, book):
-    """The approved picture of this thing in this style, else its newest, best from the same book."""
+class Refs(list):
+    """The pictures a drawing was made from, and which picture of which thing each one was."""
+    size = ""
+    def __init__(self, files=(), used=None): super().__init__(files); self.used = used or {}
+def chosen(project, style, it, book):
+    """Which picture stands for this thing in this style: the approved one, else its newest, best from the same book. The page has the same rule."""
     d = STORE["decisions"].get(f"{project}~{style}~{it['id']}", {}); ref = d.get("picture") if d.get("status") == "approved" else None
     if not ref:
         P = sorted((p for p in STORE["pics"].values() if p["project"] == project and p["style"] == style and p["item"] == it["id"]), key=lambda p: (str(p.get("book")) == str(book), p["at"]))
         ref = P[-1]["asset"] if P else ((it.get("art") or {}).get(style) or [None])[0]
+    return ref or ""
+def picture(project, style, it, book):
+    ref = chosen(project, style, it, book)
+    return shot(ref)
+def shot(ref):
     if not ref: return None
     if re.fullmatch(r"[0-9a-f]{32}", ref): f = next((f"{UP}/{ref}{e}" for e in (".png", ".jpg", ".webp") if os.path.exists(f"{UP}/{ref}{e}")), None)
     else: f = os.path.realpath(f"{SITE}/{ref}"); f = f if f.startswith(SITE + os.sep) and os.path.exists(f) else None
@@ -77,7 +86,7 @@ def inner(project, item, style, note):
     """A place inside a larger one, matching the larger one's picture when there is one."""
     i, o = next((i, o) for i, L in places(project).items() for o in L if o["id"] == item); it = next(x for x in data(f"data/{project}.json") if x["id"] == i); f = picture(project, style, it, o["books"][0]); own = data("prompts/locked.json").get(project, {}).get(style) or data("prompts/styles.json")[style]
     t = f"Create one finished book illustration.\n\nART STYLE: {own}\n\nPLACE: {o['look']}{said(o.get('says') or {})}\n\nThis place is inside a larger one, {it['name']}: {it['look'][:400]}" + ("\n\nReference image 1 shows the larger place from outside or as a whole. Use it only so that materials, colours and the feel of the world match. Do not repeat its view: draw the smaller place described above, seen from within it." if f else "\n\nDraw the smaller place, seen from within it, not the larger one.")
-    return t + "\n\nShow only the place itself: no people, no creatures. Keep anything not described plain." + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal.", "3:2", [f] if f else []
+    return t + "\n\nShow only the place itself: no people, no creatures. Keep anything not described plain." + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal.", "3:2", Refs([f], {i: chosen(project, style, it, o["books"][0])}) if f else []
 def outfit(project, item, style, note):
     """The same person as in their main picture, wearing one of their outfits."""
     c, o = next((c, o) for c, L in outfits(project).items() for o in L if o["id"] == item)
@@ -86,16 +95,17 @@ def outfit(project, item, style, note):
     own = data("prompts/locked.json").get(project, {}).get(style) or data("prompts/styles.json")[style]
     t = f"Create one finished book illustration.\n\nART STYLE: {own}\n\nReference image 1 shows a character. Draw the SAME person: identical face, hair, skin, build, age, marks and any unusual body parts, in the same art style. Change only what they wear.\n\nOUTFIT: {o['look']}\n\nReplace every garment from the reference with this outfit. Where the description leaves a gap, add plain, modest layers so they are fully dressed. One full-length figure from head to feet, three-quarter front view, standing naturally, on a quiet plain ground."
     if it.get("age") != "adult": t += " This may be a young person: draw them at the age shown, in ordinary, fully covering clothes as described, with a neutral natural pose and no glamour styling."
-    return t + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal.", "3:4", [f]
+    return t + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal.", "3:4", Refs([f], {c: chosen(project, style, it, o["books"][0])})
 ORDER = ("age", "height", "build", "face", "hair", "eyes", "marks", "clothing", "condition", "other", "accessories")
 def moment(project, item, style, note):
     """One picture of a moment: its people, place and things come from the pictures already made of them."""
     items = {x["id"]: x for x in data(f"data/{project}.json")}; full = {x["id"]: x for x in data(f"prompts/{project}-scenes.json")}
     base = full.get(item, {}); s = {**base, **STORE["scenes"].get(f"{project}~{item}", {})}; book = str(s.get("book") or "")
     if not str(s.get("moment") or "").strip(): raise ValueError("nothing described")
-    refs = []; lines = []; young = False
+    refs = Refs(); lines = []; young = False
     def ref(it, what):
         f = picture(project, style, it, book) if len(refs) < 8 else None
+        if f or len(refs) < 8: refs.used[it["id"]] = chosen(project, style, it, book)
         if f: refs.append(f); return f"Reference image {len(refs)} shows {what} {it['name']}."
         return f"There is no reference image of {what} {it['name']}."
     for c in list(s.get("cast") or [])[:6]:
@@ -103,6 +113,7 @@ def moment(project, item, style, note):
         if not it and not here: continue
         L = outfits(project).get(c, []); w = (s.get("wear") or {}).get(c); o = next((o for o in L if o["id"] == w), None) or (None if w == "none" else next((o for o in L if item in o["scenes"]), None))
         worn = o if o and picture(project, style, o, book) else None
+        if o and not worn: refs.used[o["id"]] = ""
         name = it["name"] if it else here["name"]; young |= ((it or {}).get("age") or (here or {}).get("age")) != "adult"
         if here: look = [t for k in ORDER for t in (here["look"].get(k) or [])[:6 if k == "accessories" else 5]]
         else: b = it["books"].get(book) or next(iter(it["books"].values())); look = [l["text"] for l in b["looks"][:16]]
@@ -112,7 +123,7 @@ def moment(project, item, style, note):
     if L:
         Q = places(project).get(L["id"], []); w = s.get("spot"); o = next((o for o in Q if o["id"] == w), None) or (None if w == "none" else next((o for o in Q if item in o["scenes"]), None))
         if o and picture(project, style, o, book): lines.append(ref({**o, "name": f"{o['name']}, inside {L['name']}"}, "the place where this happens,") + " " + o["look"][:500])
-        elif o: lines.append(ref(L, "the larger place") + f" The moment happens in one part of it, {o['name']}: {o['look'][:500]} Show that part, and use the reference only to match materials and colours.")
+        elif o: refs.used[o["id"]] = ""; lines.append(ref(L, "the larger place") + f" The moment happens in one part of it, {o['name']}: {o['look'][:500]} Show that part, and use the reference only to match materials and colours.")
         else: lines.append(ref(L, "the place") + " " + L["look"][:500])
     for o in list(s.get("objects") or [])[:4]:
         if o in items: lines.append(ref(items[o], "the object") + " " + items[o]["look"][:400])
@@ -121,6 +132,26 @@ def moment(project, item, style, note):
     t += "\n\nThe reference images show how people, places and things look. Do not copy their poses, plain backgrounds or framing: compose a new, dynamic scene with everyone acting as described, sharing one light and one space. Where a reference and the description of this moment differ in clothing or condition, follow the description. Draw each named person once."
     if young: t += " Some of these may be young people: draw them at the age described, fully dressed in ordinary covering clothes, with no glamour styling."
     return t + " Show danger without gore." + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal. Landscape 3:2.", "3:2", refs
+def touch(project, style, f, note):
+    """A finished scene with only some of its people or objects brought up to date, everything else left as it is."""
+    item = str(f["item"]); old = next(p for p in STORE["pics"].values() if p["asset"] == f["from"] and p["project"] == project and p["style"] == style and p["item"] == item); src = shot(old["asset"])
+    items = {x["id"]: x for x in data(f"data/{project}.json")}; full = {x["id"]: x for x in data(f"prompts/{project}-scenes.json")}; base = full.get(item, {}); s = {**base, **STORE["scenes"].get(f"{project}~{item}", {})}; book = str(s.get("book") or "")
+    was = old.get("used") or {str(k): str(v) for k, v in (f.get("was") or {}).items()}; refs = Refs([src], dict(was)); refs.size = old.get("size") or "1K"; lines = []; young = False; W = {o["id"]: (c, o) for c, L in outfits(project).items() for o in L}
+    if not src: raise ValueError("no picture")
+    for i in dict.fromkeys(str(x) for x in f["swap"]):
+        c, o = W.get(i, (i, None)); it = items.get(c); now = chosen(project, style, o or it, book) if it and it["type"] != "location" else ""; new = shot(now)
+        if not new: raise ValueError("needs a whole redraw")
+        before = shot(was.get(i) or was.get(c)); see = ""
+        if before: refs.append(before); see = f" In image 1 it is the one that looks like reference image {len(refs)}."
+        refs.append(new); refs.used[i] = now
+        if it["type"] == "object": lines.append(f"The object {it['name']}.{see} Make it match reference image {len(refs)}: shape, materials, colours and markings, at the same size, angle and place.")
+        else:
+            here = (base.get("looks") or {}).get(c) or {}; young |= it.get("age") != "adult"; wear = "; ".join(here.get("look", {}).get("clothing") or [])
+            lines.append(f"The character {it['name']}.{see} Make them match reference image {len(refs)}: face, hair, skin, build, age and marks" + (", and the outfit too" if o else f". Their clothes in this moment: {wear[:400]}" if wear else ". Keep the clothes they wear in image 1") + ". Keep their pose, position, size, expression, what they hold and the light on them.")
+    if not lines or len(refs) > 13: raise ValueError("needs a whole redraw")
+    t = f"Reference image 1 is a finished illustration of this moment: {s.get('moment', '')}\n\nReturn image 1 again with ONLY this changed:\n- " + "\n- ".join(lines) + "\n\nEverything else stays exactly as it is in image 1: same framing, every other person, creature and object, the place, colours, lines and art style. Do not redraw, move, add or remove anything else."
+    if young: t += " Some of these may be young people: keep them at the age shown, fully dressed in ordinary covering clothes, with no glamour styling."
+    return item, book, t + (f"\n\nALSO ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal.", "3:2", refs
 library.begin(STORE, lambda: write(), LOCK)
 reader.begin(); builder.begin(); extra.begin()
 def prompt(project, item, style, book, note):
@@ -158,7 +189,7 @@ def render(k, project, item, style, book, text, ar, refs=(), size="1K"):
                 i = secrets.token_hex(16)
                 with open(f"{UP}/{i}{e}", "wb") as f: f.write(b)
                 with LOCK:
-                    STORE["pics"][f"{item}-{i}"] = {"project": project, "style": style, "item": item, "asset": i, "book": book, "made": MODEL, "size": size, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+                    STORE["pics"][f"{item}-{i}"] = {"project": project, "style": style, "item": item, "asset": i, "book": book, "made": MODEL, "size": size, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **({"used": refs.used} if isinstance(refs, Refs) else {})}
                     STORE["requests"].pop(k, None); write()
                 if len(b) > 2 << 20: library.push({"do": "small", "pic": i})
                 return
@@ -302,13 +333,17 @@ class H(BaseHTTPRequestHandler):
             if not OR_KEY: return self.send(503, "Drawing isn't set up here.")
             try:
                 r = json.loads(b); project, style, note = (str(r.get(x) or "") for x in ("project", "style", "note"))
-                size = r.get("size") if r.get("size") in ("1K", "2K", "4K") else "1K"; want = [(str(x["item"]), str(x.get("book") or "")) for x in (r["items"] if "items" in r else [r])][:300]
-                assert want and re.fullmatch(r"[a-z0-9-]{1,60}", project)
+                size = r.get("size") if r.get("size") in ("1K", "2K", "4K") else "1K"; want = [(str(x["item"]), str(x.get("book") or "")) for x in (r["items"] if "items" in r else [r] if "item" in r else [])][:300]; fix = list(r.get("fix") or [])[:300]
+                assert (want or fix) and re.fullmatch(r"[a-z0-9-]{1,60}", project)
             except Exception: return self.send(400, "That one can't be drawn yet.")
             jobs = []; now = time.time()
             for item, book in want:
                 try: jobs.append((f"{project}~{style}~{item}", project, item, style, book, *prompt(project, item, style, book, note[:1500])))
                 except Exception: pass
+            for f in fix:
+                try: item, book, *rest = touch(project, style, f, note[:1500])
+                except Exception as x: print("touch", project, repr(x)[:120], flush=True); continue
+                jobs.append((f"{project}~{style}~{item}", project, item, style, book, *rest))
             if not jobs: return self.send(400, "The books don't describe that one, so there's nothing to draw from.")
             with LOCK:
                 MADE[:] = [t for t in MADE if t > now - 86400]
@@ -317,7 +352,7 @@ class H(BaseHTTPRequestHandler):
                 if DAILY and len(MADE) + len(jobs) > DAILY: return self.send(429, f"That would pass the limit of {DAILY} pictures a day set for this page.")
                 for x in jobs: MADE.append(now); STORE["requests"][x[0]] = {"project": project, "style": style, "item": x[2], "status": "drawing", "at": now}
                 write()
-            for x in jobs: threading.Thread(target=render, args=x, kwargs={"size": size if x[2].startswith(("sc-", "my-")) else "1K"}, daemon=True).start()
+            for x in jobs: threading.Thread(target=render, args=x, kwargs={"size": getattr(x[7], "size", "") if len(x) > 7 and getattr(x[7], "size", "") else size if x[2].startswith(("sc-", "my-")) else "1K"}, daemon=True).start()
             return self.js({"ok": len(jobs)}, 202)
         if self.path != "/api/upload": return self.send(404, "Not found")
         b = self.body(32 << 20)
