@@ -6,6 +6,19 @@ TEXTS = {".epub", ".txt", ".md", ".markdown", ".docx", ".html", ".htm", ".xhtml"
 CAP = 4 << 30
 HEAD = re.compile(r"^\W*(chapter\s+[\w-]+|prologue|epilogue|interlude|(?:part|book)\s+(?:\d+|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten))\b.{0,80}$", re.I)
 SKIP = re.compile(r"^\W*(copyright|contents|table of contents|title page|cover|dedication|acknowledge?ments?|about the (author|publisher|type)|also by|other books|by the same author|praise for|(book )?synopsis|about this e?book|author dedication|imprint|colophon|index|newsletter|join the mailing|map|maps|epigraph|glossary|bibliography|notes|footnotes|the full project gutenberg.*|transcriber.s notes?)\b", re.I)
+def tidy(C):
+    """Bloopers are jokes, not story, so they and whatever follows them in the last two chapters are left out."""
+    ids = list(C); out = {}; gag = re.compile(r"\W*(bloopers?|outtakes?)\W*$", re.I)
+    for n, k in enumerate(ids):
+        c = C[k]
+        if n >= len(ids) - 2 and n:
+            if gag.match(c["label"]): break
+            P = list(c["paragraphs"].items()); at = next((i for i, (_, p) in enumerate(P) if gag.match(p)), None)
+            if at is not None:
+                if at: out[k] = {**c, "paragraphs": dict(P[:at])}
+                break
+        out[k] = c
+    return out
 def natural(s): return [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", s)]
 def clean(name):
     s = os.path.splitext(os.path.basename(name.rstrip("/")))[0]; s = re.sub(r"[_]+", " ", s); s = re.sub(r"\((nk|retail|epub|v?\d[\d.]*)\)|\[[^\]]*\]", "", s, flags=re.I); return re.sub(r"\s+", " ", s).strip(" -") or "Untitled"
