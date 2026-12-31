@@ -1,8 +1,23 @@
 """Projects and books added from the page: uploads and lab folders in, chapters out.
 Ebooks and text are read here. PDFs, scanned pages and lab folders wait for the lab worker
 (tools-v2/approvals_worker.py), which asks for work with a key made from the session key."""
-import hashlib, hmac, json, os, re, secrets, shutil, tarfile, threading, time, urllib.parse, urllib.request
+import hashlib, hmac, json, os, re, secrets, shutil, tarfile, threading, time, urllib.error, urllib.parse, urllib.request
 import intake
+RUNNER = os.environ.get("RUNNER_URL", "http://127.0.0.1:8081").rstrip("/"); PASS = hmac.new(os.environ["APPROVALS_KEY"].encode(), b"runner", hashlib.sha256).hexdigest()
+def ring(method, path, body=b"", wait=0, timeout=60):
+    """Asks the runner (runner.py). `wait`: how many seconds to keep trying if it is just restarting. -> (code, type, bytes)"""
+    end = time.time() + wait
+    while True:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(RUNNER + path, method=method, data=body if method != "GET" else None, headers={"X-Runner": PASS, "Content-Type": "application/json"}), timeout=timeout) as r: return r.status, r.headers.get("Content-Type"), r.read()
+        except urllib.error.HTTPError as e: return e.code, e.headers.get("Content-Type"), e.read()
+        except OSError as e:
+            if time.time() >= end or isinstance(e, TimeoutError): raise
+            time.sleep(1)
+def tell_runner(path, body):
+    code, _, b = ring("POST", path, json.dumps(body).encode(), 90)
+    if code != 200: raise RuntimeError(f"runner answered {code}")
+    return json.loads(b)
 D = os.environ.get("DATA_DIR", "/data"); SITE = D + "/site"; BOOKS = D + "/books"; IN = D + "/incoming"; MAX = 3 << 30
 WORKER = hmac.new(os.environ["APPROVALS_KEY"].encode(), b"worker", hashlib.sha256).hexdigest()
 JOBS = {}; Q = []; WAIT = {}; CV = threading.Condition(); SEEN = [0]; STORE = WRITE = LOCK = None
@@ -50,7 +65,7 @@ def create(r):
     if shutil.disk_usage(D).free < sum(f["size"] for f in F) * 2.2 + (200 << 20): return 507, "There isn't enough room on the server for that."
     if name:
         base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "project"; have = {p["id"] for p in projects()}; pid = base; n = 2
-        if re.search(r"-(scenes|outfits|places|reading)$", pid): pid = base = pid + "-books"
+        if re.search(r"-(scenes|outfits|places|reading|about)$", pid): pid = base = pid + "-books"
         while pid in have or pid in ("new", "styles", "projects", "locked"): pid = f"{base}-{n}"; n += 1
         with LOCK: STORE["projects"][pid] = {"name": name, "author": str(r.get("author") or "").strip()[:80], "made": time.time()}; WRITE()
     elif not find(pid): return 400, "Pick a project or name a new one."
@@ -77,10 +92,11 @@ def sort(j):
         if j["folder"]: return push({"do": "folder", "job": j["id"], "path": j["folder"], "pick": j["pick"]})
         d = f"{IN}/{j['id']}"; F = []
         for n, f in enumerate(j["files"]):
-            s = f"{d}/src/{n}"
+            s = f"{d}/src/{n}"; t = s + os.path.splitext(f["name"])[1].lower()
+            if t != s and not os.path.exists(s) and os.path.exists(t): F.append((f["name"], t)); continue   # renamed before a restart
             if not os.path.exists(s) or os.path.getsize(s) != f["size"]: raise ValueError("Some of the files didn't finish uploading. Try again.")
-            t = s + os.path.splitext(f["name"])[1].lower(); os.replace(s, t); F.append((f["name"], t))
-        U, left = intake.units(F, d + "/tmp"); planned(j, U, left)
+            os.replace(s, t); F.append((f["name"], t))
+        shutil.rmtree(d + "/tmp", True); U, left = intake.units(F, d + "/tmp"); planned(j, U, left)
     except ValueError as x: fail(j, str(x))
     except Exception as x: print("import", j["id"], repr(x)[:300], flush=True); fail(j, "Those files couldn't be opened.")
 def fail(j, why): j.update(state="failed", error=why); keep(j); shutil.rmtree(f"{IN}/{j['id']}/src", True); shutil.rmtree(f"{IN}/{j['id']}/tmp", True)
@@ -130,6 +146,12 @@ def answer(r):
     if do == "list":
         with CV: WAIT[r["id"]] = r["answer"]; CV.notify_all()
         return
+    if do == "hello":   # the lab started afresh and has forgotten its list
+        with CV: Q[:] = [t for t in Q if t["do"] not in ("read", "folder")]
+        for j in list(JOBS.values()):
+            if j["state"] == "reading": again(j)
+            elif j["state"] == "sorting" and j["folder"]: push({"do": "folder", "job": j["id"], "path": j["folder"], "pick": j["pick"]})
+        return
     j = JOBS.get(r.get("job"))
     if not j: return
     if do == "plan": planned(j, r["units"], r["left"]) if not r.get("error") else fail(j, r["error"])
@@ -149,7 +171,8 @@ def remove(pid, n):
     if reading_now(pid): return 409, BUSY
     if n: return arrange(pid, p, [x for x in p["added"] if x != int(n)])
     if pid not in STORE["projects"]: return 400, "Only projects made on this page can be deleted."
-    import builder; builder.forget(pid)
+    try: tell_runner("/in/forget", {"project": pid})
+    except Exception: return 503, AWAY
     with LOCK:
         del STORE["projects"][pid]
         for c in ("pics", "requests", "scenes", "decisions", "state"):   # its pictures and choices go with it
@@ -158,8 +181,12 @@ def remove(pid, n):
                     if c == "pics" and re.fullmatch(r"[0-9a-f]{32}", str(v.get("asset"))): [os.remove(f"{D}/uploads/{f}") for f in (v["asset"] + e for e in (".png", ".jpg", ".webp", ".s.jpg")) if os.path.exists(f"{D}/uploads/{f}")]
                     del STORE[c][k]
         WRITE()
-    import reader; reader.forget(pid); shutil.rmtree(f"{BOOKS}/{pid}", True); return 200, {"ok": 1}
-def reading_now(pid): import builder, reader; return reader.active(pid) or builder.active(pid)
+    shutil.rmtree(f"{BOOKS}/{pid}", True); return 200, {"ok": 1}
+def reading_now(pid):
+    """Whether it is being read or built. If the runner can't say, it counts as yes, so nothing is moved under it."""
+    try: return tell_runner("/in/busy", {"project": pid})["busy"]
+    except Exception: return True
+AWAY = "The part that reads and builds is restarting. Try again in a minute."
 BUSY = "This project is being read or built right now. Stop that or let it finish first."
 def arrange(pid, p, want):
     """Puts the added books in this order (numbers as shown on the page); any left out are removed."""
@@ -169,7 +196,7 @@ def arrange(pid, p, want):
         for i, x in enumerate(want): os.replace(f"{d}/{K[x]}.old", f"{d}/{i + 1}.json")
         for x in K:
             if x not in want: os.remove(f"{d}/{K[x]}.old")
-        import reader; reader.renumber(pid, {str(x): str(first + want.index(x)) if x in want else None for x in K})
+        tell_runner("/in/renumber", {"project": pid, "books": {str(x): str(first + want.index(x)) if x in want else None for x in K}})
     return 200, {"ok": 1}
 def order(pid, want):
     p = find(pid)
@@ -214,7 +241,7 @@ def split(pid, n, parts):
         for x in reversed(mine(pid)):
             if x > k: os.replace(f"{d}/{x}.json", f"{d}/{x + m}.json")
         for i in range(m, -1, -1): dump(f"{d}/{k + i}.json", {**b, "title": T[i], "num": None, "chapters": {c: b["chapters"][c] for c in C[at[i]:(at + [None])[i + 1]]}})
-        import reader; reader.renumber(pid, lambda x, c: whose.get(c, x) if int(x) == n else str(int(x) + m) if int(x) > n else x)
+        tell_runner("/in/renumber", {"project": pid, "books": {str(x): str(x + m) for x in range(n + 1, len(p["books"]) + 1)}, "chapters": {str(n): whose}})
     return 200, {"ok": 1}
 def rename(pid, n, title):
     p = find(pid); t = re.sub(r"\s+", " ", str(title)).strip()[:120]
@@ -225,16 +252,18 @@ def rename(pid, n, title):
         if m and m.get("titles") == p["books"]: m["titles"][n - 1] = t; dump(g, m)   # a new name is no reason to build again
     return 200, {"ok": 1}
 def current(pid): L = [j for j in JOBS.values() if j["project"] == pid and j["state"] != "uploading"]; return show(max(L, key=lambda j: j["at"])) if L else {}
+def again(j):
+    """Asks the lab for whatever of this import isn't read yet. The lab ignores what it already has under way."""
+    for n, u in enumerate(j["books"]):
+        if u["state"] not in ("done", "failed"): push({"do": "read", "job": j["id"], "n": n, "kind": u["kind"], **({"src": u["src"]} if j["folder"] else {})})
 def begin(store, write, lock):
     global STORE, WRITE, LOCK
     STORE, WRITE, LOCK = store, write, lock
     for i in os.listdir(IN):
         j = load(f"{IN}/{i}/job.json")
-        if not j or j["state"] == "uploading" or time.time() - j["at"] > 14 * 86400: shutil.rmtree(f"{IN}/{i}", True); continue
+        if not j or time.time() - j["at"] > (1 if j["state"] == "uploading" else 14) * 86400: shutil.rmtree(f"{IN}/{i}", True); continue
         JOBS[i] = j
         if j["state"] == "sorting":
             if j["folder"]: push({"do": "folder", "job": i, "path": j["folder"], "pick": j["pick"]})
-            else: fail(j, "The page restarted while these were being opened. Add them again.")
-        elif j["state"] == "reading":
-            for n, u in enumerate(j["books"]):
-                if u["state"] not in ("done", "failed"): push({"do": "read", "job": i, "n": n, "kind": u["kind"], **({"src": u["src"]} if j["folder"] else {})})
+            else: threading.Thread(target=sort, args=(j,), daemon=True).start()   # the files are all here, so just open them again
+        elif j["state"] == "reading": again(j)
