@@ -118,7 +118,7 @@ def finish(j, n, r):
         if b["state"] in ("done", "failed"): return
         if r.get("error"): b.update(state="failed", error=r["error"])
         else:
-            C = r["chapters"]; b.update(num=intake.number(r.get("title") or "") or intake.number(b["title"]), title=intake.bare(r.get("title") or b["title"])[:120], state="done", chapters=len(C), words=sum(len(p.split()) for c in C.values() for p in c["paragraphs"].values())); dump(f"{IN}/{j['id']}/b{n}.json", {"title": b["title"], "num": b["num"], "chapters": C})
+            C = intake.tidy(r["chapters"]); b.update(num=intake.number(r.get("title") or "") or intake.number(b["title"]), title=intake.bare(r.get("title") or b["title"])[:120], state="done", chapters=len(C), words=sum(len(p.split()) for c in C.values() for p in c["paragraphs"].values())); dump(f"{IN}/{j['id']}/b{n}.json", {"title": b["title"], "num": b["num"], "chapters": C})
             if r.get("author") and j["project"] in STORE["projects"] and not STORE["projects"][j["project"]].get("author"):
                 with LOCK: STORE["projects"][j["project"]]["author"] = r["author"][:80]; WRITE()
         for k, x in enumerate(j["books"]):
