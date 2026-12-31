@@ -4,7 +4,7 @@ timeline, places, scene_moments, outfits, scene_keys, tone). Every model answer 
 disk by its question, so a restart or a second build only asks what is new."""
 import collections, concurrent.futures as cf, hashlib, json, os, re, shutil, threading, time, urllib.error, urllib.request
 import library, reader
-from reader import API, KEY, arr, enum, norm, obj, S
+from reader import API, KEY, Bad, arr, enum, fit, norm, obj, S
 D = os.environ.get("DATA_DIR", "/data"); OUT = D + "/built"; WORK = D + "/build"; N = {"type": "integer"}; B = {"type": "boolean"}
 WRITER = ("openai/gpt-6.1-terra", "anthropic/claude-sonnet-5.6"); JUDGE = ("openai/gpt-6.2-sol", "anthropic/claude-sonnet-5.6"); TONE = ("anthropic/claude-sonnet-5.6", "openai/gpt-6.1-terra"); FIND = ("deepseek/deepseek-v4.1-flash-1214", "z-ai/glm-5.3-flash")
 RUN = {}; CV = threading.Condition(); LINE = []
@@ -28,7 +28,9 @@ class Job:
         """One question, answered from disk if it was asked before. `hint` never changes which answer is reused."""
         if j.stop: raise Stopped()
         f = f"{j.cache}/{hashlib.sha256(json.dumps([models[0], system, user, schema, effort], sort_keys=True).encode()).hexdigest()[:40]}.json"; got = library.load(f)
-        if got is not None: return got
+        if got is not None:
+            try: return fit(schema, got)
+            except Bad: pass   # a saved answer that is unusable is asked for again
         err = None
         for k, m in enumerate((models[0], models[0], models[-1], models[-1])):
             if j.stop: raise Stopped()
@@ -36,7 +38,7 @@ class Job:
             try:
                 r = json.load(urllib.request.urlopen(urllib.request.Request(API + "chat/completions", data=json.dumps(body).encode(), headers={"Authorization": "Bearer " + KEY, "Content-Type": "application/json", "X-Title": "Tapestry"}), timeout=600)); t = r["choices"][0]["message"]["content"]; a = json.loads(t[t.index("{"):t.rindex("}") + 1])
                 with j.lock: j.usd += (r.get("usage") or {}).get("cost") or 0
-                library.dump(f, a); return a
+                a = fit(schema, a); library.dump(f, a); return a
             except urllib.error.HTTPError as e: err = f"OpenRouter answered {e.code}"; print("build", j.pid, m, e.code, e.read()[:200], flush=True)
             except Exception as e: err = str(e)[:120] or type(e).__name__; print("build", j.pid, m, repr(e)[:200], flush=True)
             time.sleep(3 * (k + 1))

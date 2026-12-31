@@ -21,6 +21,30 @@ One entry per statement. character: the fullest name used for them in this chapt
 FIND_S = obj(entries=arr(obj(character=S, category=enum("appearance", "wardrobe", "condition", "age", "demeanor", "change"), value=S, paragraph=S, quote=S)))
 CHECK = """You check statements extracted from a novel for an illustrator. For each numbered statement judge verdict: good = the text says this about THIS character and an artist could draw it or would need it to draw them; fleeting = a passing gesture, glance, expression, movement or pose that leaves no mark on their looks (injuries, blood, dirt, torn clothes and what is worn or carried are never fleeting); wrong_character = it is about someone else; unsupported = the text does not say this, or it is a metaphor, hypothetical, negated, a plan or a dream taken as real; not_visual = true but nothing an artist could see. Be strict. Return every number once."""
 CHECK_S = obj(verdicts=arr(obj(n={"type": "integer"}, verdict=enum("good", "fleeting", "wrong_character", "unsupported", "not_visual"))))
+class Bad(ValueError): pass
+def fit(schema, v):
+    """The answer held to the shape that was asked for. Some models leave a field out now and then: a list just loses that
+    entry; anything else, or a list that is mostly broken, is no answer at all (Bad)."""
+    t = schema.get("type")
+    if t == "object":
+        if not isinstance(v, dict) or any(k not in v for k in schema.get("required", [])): raise Bad("a field is missing")
+        return {k: fit(schema["properties"][k], x) for k, x in v.items() if k in schema.get("properties", {})}
+    if t == "array":
+        if not isinstance(v, list): raise Bad("not a list")
+        out = []
+        for x in v:
+            try: out.append(fit(schema["items"], x))
+            except Bad: pass
+        if len(out) * 2 < len(v): raise Bad("most of the list is broken")
+        return out
+    if t == "string":
+        if isinstance(v, (int, float)) and not isinstance(v, bool): v = str(v)
+        if not isinstance(v, str) or v not in schema.get("enum", [v]): raise Bad("not one of the choices")
+    if t == "integer":
+        if isinstance(v, str) and v.strip().lstrip("-").isdigit(): v = int(v)
+        if isinstance(v, float) and v == int(v): v = int(v)
+        if not isinstance(v, int) or isinstance(v, bool): raise Bad("not a number")
+    return v
 def ask(model, system, user, schema, tick=None):
     body = {"model": model, "stream": True, "usage": {"include": True}, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}], "response_format": {"type": "json_schema", "json_schema": {"name": "out", "strict": True, "schema": schema}}, "reasoning": {"effort": "low"}, "provider": {"require_parameters": True}}
     r = urllib.request.urlopen(urllib.request.Request(API + "chat/completions", data=json.dumps(body).encode(), headers={"Authorization": "Bearer " + KEY, "Content-Type": "application/json", "X-Title": "Tapestry"}), timeout=120)
@@ -34,7 +58,7 @@ def ask(model, system, user, schema, tick=None):
             t = (c.get("delta") or {}).get("content")
             if t: text += t; tick and tick(text)
     if "{" not in text: raise RuntimeError("no answer came back")
-    return json.loads(text[text.index("{"):text.rindex("}") + 1]), use
+    return fit(schema, json.loads(text[text.index("{"):text.rindex("}") + 1])), use
 def words(s): return set(re.findall(r"[a-z0-9']+", norm(s))) - set("the a an of his her he she it was were is and in on to with had at from as".split())
 GROUP = {"appearance": "body", "change": "body", "condition": "body", "wardrobe": "wear", "age": "age", "demeanor": "dem"}
 def read(job, m, P, label):
