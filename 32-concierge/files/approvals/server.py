@@ -25,7 +25,7 @@ SHIM = """<script>window.TAPESTRY_HOSTED=true;{
 const C=['state','decisions','pics','requests','scenes'],L={};let last=null,rev=0,t;
 const j=async(m,u,b)=>{const r=await fetch(u,{method:m,headers:{'content-type':'application/json'},body:b&&JSON.stringify(b)});if(r.status===401)location.reload();if(!r.ok)throw{code:'unavailable',message:await r.text()};return r.json()};
 const emit=()=>C.forEach(c=>L[c]?.({docs:Object.entries(last[c]).map(([id,d])=>({id,data:()=>d})),metadata:{fromCache:false}}));
-const pull=async()=>{clearTimeout(t);try{const r=await j('GET','/api/all?rev='+rev);if(r.state){last=r;rev=r.rev;emit()}}catch{}t=setTimeout(pull,document.hidden?30000:5000)};
+const pull=async()=>{clearTimeout(t);try{const r=await j('GET','/api/all?rev='+rev);if(r.state){last=r;rev=r.rev;emit()}}catch{t=setTimeout(pull,1500);return}t=setTimeout(pull,document.hidden?30000:Object.values(last?.requests||{}).some(x=>x.status==='drawing')?1500:5000)};window.TAPESTRY_PULL=()=>{if(last)pull()};
 const id=p=>'/api/'+p.split('/').map(encodeURIComponent).join('/');
 const db={collection:c=>({onSnapshot:f=>{L[c]=f;if(last)emit();else if(Object.keys(L).length===C.length)pull()}}),doc:p=>({set:async d=>{await j('PUT',id(p),d);await pull()},delete:async()=>{await j('DELETE',id(p));await pull()}})};
 const assets={upload:async b=>{const r=await fetch('/api/upload',{method:'POST',headers:{'content-type':'application/octet-stream'},body:b});if(!r.ok)throw{code:r.status===413?'too_large':r.status===415?'unsupported_type':'upstream_error',message:await r.text()};return r.json()}};
