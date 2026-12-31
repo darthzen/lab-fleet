@@ -3,7 +3,7 @@ Tapestry: one page for every project (style, characters, locations, key objects,
 scenes). Standard-library Python on SUSE BCI; no image of ours.
 
 TWO PARTS, one volume. tapestry-approvals serves the page, keeps the choices, takes
-uploads and draws. tapestry-runner reads chapters and builds the tabs. The page
+uploads and draws. tapestry-jobs reads chapters and builds the tabs. The page
 passes those requests on to it. Either can be updated while the other works:
 the runner finishes the chapters it is on before it stops (up to 30 minutes),
 builds carry on from saved answers, and unfinished drawings are asked for again.
@@ -119,7 +119,7 @@ spec:
           valueFrom:
             secretKeyRef: {name: tapestry-openrouter, key: OPENROUTER_API_KEY}
         - name: RUNNER_URL
-          value: http://tapestry-runner:8081
+          value: http://tapestry-jobs:8081
         - name: RENDER_DAILY_MAX
           value: {{ .Values.approvals.renderDailyMax | quote }}
         ports:
@@ -156,21 +156,21 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: tapestry-runner
+  name: tapestry-jobs
   namespace: {{ .Release.Namespace }}
   labels:
-    app: tapestry-runner
+    app: tapestry-jobs
 spec:
   replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      app: tapestry-runner
+      app: tapestry-jobs
   template:
     metadata:
       labels:
-        app: tapestry-runner
+        app: tapestry-jobs
       annotations:
         checksum/runner: {{ printf "%s%s%s%s%s" (.Files.Get "files/approvals/runner.py") (.Files.Get "files/approvals/extra.py") (.Files.Get "files/approvals/builder.py") (.Files.Get "files/approvals/reader.py") (.Files.Get "files/approvals/library.py") | sha256sum }}
     spec:
@@ -241,13 +241,13 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: tapestry-runner
+  name: tapestry-jobs
   namespace: {{ .Release.Namespace }}
   labels:
-    app: tapestry-runner
+    app: tapestry-jobs
 spec:
   selector:
-    app: tapestry-runner
+    app: tapestry-jobs
   ports:
   - name: http
     port: 8081
