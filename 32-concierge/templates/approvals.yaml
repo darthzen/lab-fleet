@@ -39,6 +39,8 @@ data:
     {{- .Files.Get "files/approvals/intake.py" | nindent 4 }}
   builder.py: |
     {{- .Files.Get "files/approvals/builder.py" | nindent 4 }}
+  extra.py: |
+    {{- .Files.Get "files/approvals/extra.py" | nindent 4 }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -76,7 +78,7 @@ spec:
       labels:
         app: tapestry-approvals
       annotations:
-        checksum/server: {{ printf "%s%s%s%s%s" (.Files.Get "files/approvals/builder.py") (.Files.Get "files/approvals/server.py") (.Files.Get "files/approvals/reader.py") (.Files.Get "files/approvals/library.py") (.Files.Get "files/approvals/intake.py") | sha256sum }}
+        checksum/server: {{ printf "%s%s%s%s%s%s" (.Files.Get "files/approvals/extra.py") (.Files.Get "files/approvals/builder.py") (.Files.Get "files/approvals/server.py") (.Files.Get "files/approvals/reader.py") (.Files.Get "files/approvals/library.py") (.Files.Get "files/approvals/intake.py") | sha256sum }}
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
