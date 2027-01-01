@@ -9,7 +9,7 @@ D = os.environ.get("DATA_DIR", "/data"); OUT = D + "/built"; WORK = D + "/build"
 WRITER = ("openai/gpt-6.1-terra", "anthropic/claude-sonnet-5.6"); JUDGE = ("openai/gpt-6.2-sol", "anthropic/claude-sonnet-5.6"); TONE = ("anthropic/claude-sonnet-5.6", "openai/gpt-6.1-terra"); FIND = ("deepseek/deepseek-v4.1-flash-1214", "z-ai/glm-5.3-flash")
 RUN = {}; CV = threading.Condition()
 for x in (OUT, WORK): os.makedirs(x, exist_ok=True)
-STEPS = [("cast", "Working out who is who"), ("scenes", "Splitting chapters into scenes"), ("looks", "Tracking what everyone looks like"), ("places", "Finding places and key objects"), ("moments", "Choosing the moment to draw in each scene"), ("outfits", "Working out outfits"), ("parts", "Finding the places inside each location"), ("facts", "Collecting every description of each place and object"), ("keys", "Picking the scenes that matter most"), ("style", "Reading the tone and suggesting a style"), ("about", "Writing who each character is"), ("ages", "Settling how old to draw everyone"), ("hair", "Finishing each outfit, from hair to shoes"), ("when", "Finding flashbacks and time skips")]
+STEPS = [("cast", "Working out who is who"), ("scenes", "Splitting chapters into scenes"), ("looks", "Tracking what everyone looks like"), ("places", "Finding places and key objects"), ("moments", "Choosing the moment to draw in each scene"), ("outfits", "Working out outfits"), ("parts", "Finding the places inside each location"), ("facts", "Collecting every description of each place and object"), ("keys", "Picking the scenes that matter most"), ("style", "Reading the tone and suggesting a style"), ("about", "Writing who each character is"), ("ages", "Settling how old to draw everyone"), ("hair", "Finishing each outfit, from hair to shoes"), ("when", "Finding flashbacks and time skips"), ("forms", "Following lasting changes to people's bodies")]
 class Stopped(Exception): pass
 def pub(pid, name, none=None): return library.load(f"{OUT}/{pid}/{name}.json", none)
 def path(rel):
@@ -283,10 +283,62 @@ def time_moves(j, pid, items, full, p):
                 for s in at: s.setdefault("ages", {})[a["id"]] = {"years": y, "text": a["text"].strip(), "why": r["what"].strip(), "young": y < 18 or d["young"]}
                 if at: d.setdefault("then", []).append({"text": a["text"].strip(), "why": r["what"].strip(), "from": at[0]["chapter"], "to": at[-1]["chapter"], "scenes": [s["id"] for s in at], "quote": r["quote"].strip()})
     j.each(one, J)
+FORMS = """You follow ONE character of a book series through the story and find the lasting changes to their BODY, so an illustrator always draws the right one. You get numbered facts about how they look, each with the first and last scene it holds for and how many scenes, in story order, and the scene list in short.
+A form is a stretch of the story in which their body stays visibly the same. A new form starts only when something changes that anyone would see and that stays: a limb, hand or eye lost, replaced, grown or added; a prosthetic; a large scar or mark that never goes; skin, eyes or hair turned a different colour for good; a body transformed into something else.
+These are NOT new forms: wounds, blood, bandages, swelling or anything that heals; dirt, tiredness, tears; powers that come and go, such as eyes that turn black for a moment; hair growing or cut a little; getting older, taller or more muscular; clothes, armor, weapons and things carried; the same feature described again in other words, repaired or slightly altered; dying, or anything done to a dead body; and anything that ordinary everyday clothes cover, such as a mark on the chest, back or hip. When unsure, it is the same form. Most people have exactly one form: then return just that one.
+For each form, in story order: name: 2 to 6 plain words on what is different, such as `Right arm missing` or `Before losing his arm`. first: the id of the first scene it holds in; the first form starts at the character's first scene. from: the numbers of the facts that show it. body: 12 to 60 plain words on the whole body as it is during this form, naming every lasting difference from an ordinary person of their kind, with side, material, colour and shape, and saying what is whole again or still natural where that matters, such as `both arms natural and whole`. Only from the facts, and only what shows when the person is dressed: head, neck, arms, hands, legs, or a whole body of another kind. Never mention breasts, chest, hips or private parts. No clothes, age, build or passing injuries.
+family: one or two words shared by forms that are versions of the same state, so they can be counted together: a prosthetic that is later improved is the same family, `whole` and `missing` are two others."""
+FORMS_S = obj(forms=arr(obj(name=S, first=S, body=S, family=S, **{"from": arr(N)})))
+def body_forms(j, items, full, was):
+    """Lasting changes to someone's body: a lost arm, a prosthetic, new eyes. Sets x["forms"] when there is more than one, and x["main"], the book whose look stands for them.
+    The one shown by default is what they are in most of the books, the same rule as for age; `was` keeps ids from the build before."""
+    at = collections.defaultdict(list); order = lambda s: (int(s["book"]), s["chapter"], s["id"])
+    for s in sorted(full, key=order):
+        for i in s["looks"]: at[i].append(s)
+    C = [x for x in items.values() if x["type"] == "character" and not x.get("group") and at[x["id"]]]; j.step("forms", len(C)); LAST = ("body", "marks", "eyes", "hair", "skin", "face", "build", "other")
+    def one(x):
+        i = x["id"]; ss = at[i]; n_ = {s["id"]: k for k, s in enumerate(ss)}; F = {}; old = (was.get(i) or {}).get("forms") or []; x.pop("forms", None)
+        for s in ss:
+            for k, v in (s["looks"][i].get("look") or {}).items():
+                for t in v:
+                    if k in LAST or k == "condition" and "(this scene only)" not in t: F.setdefault((k, t), []).append(s["id"])
+        L = [(k, t, v) for (k, t), v in F.items() if k != "condition" or len(v) >= 6]; forms = []
+        if len(ss) >= 3 and sum(k in ("body", "marks", "eyes", "skin", "hair") for k, _, _ in L) >= 2:
+            q = f"CHARACTER: {x['name']}\n\nFACTS\n" + "\n".join(f"{n}. {k}: {t} [{v[0]} to {v[-1]}, {len(v)} scenes]" for n, (k, t, v) in enumerate(L)) + "\n\nSCENES\n" + "\n".join(f"{s['id']}: {s['summary']}" for s in ss)[:60000]
+            try: R = j.ask(JUDGE, FORMS, q, FORMS_S, "medium", "\n\nNAMES USED LAST TIME, keep them for the same forms\n" + "\n".join(f"{o['name']}, from {o['first']}" for o in old) if old else "")["forms"]
+            except RuntimeError: j.bad["forms"] += 1; R = []
+            for r in R:
+                ev = [L[k] for k in r["from"] if 0 <= k < len(L)]
+                if r["first"] in n_ and r["body"].strip() and (not forms or ev and n_[r["first"]] > n_[forms[-1]["first"]]): forms.append({"name": r["name"].strip(), "body": r["body"].strip(), "family": norm(r["family"]), "first": r["first"] if forms else ss[0]["id"]})
+        if len(forms) > 1:
+            cut = [n_[o["first"]] for o in forms] + [len(ss)]
+            for k, o in enumerate(forms): o["scenes"] = [s["id"] for s in ss[cut[k]:cut[k + 1]]]
+            for s in ss:   # a flashback shows the body they had then
+                a = (s.get("ages") or {}).get(i); d = (x["books"].get(str(s["book"])) or {}).get("drawn")
+                if a and d and a["years"] < d["years"]: [o["scenes"].remove(s["id"]) for o in forms if s["id"] in o["scenes"]]; forms[0]["scenes"].append(s["id"])
+            forms = [o for o in forms if o["scenes"]]
+        vote = collections.defaultdict(lambda: collections.Counter())
+        if len(forms) > 1:
+            ids = set(); names = {norm(o["name"]): o["id"] for o in old}; where = {s["id"]: s for s in ss}
+            for o in forms:
+                for s in o["scenes"]: vote[int(where[s]["book"])][o["name"]] += 1
+                k = names.get(norm(o["name"])) or next((p["id"] for p in old if p["first"] == o["first"]), "") or f"bf-{i}-{slug(o['name'])[:30]}"
+                while k in ids: k += "x"
+                ids.add(k); o["id"] = k; o["books"] = sorted({int(where[s]["book"]) for s in o["scenes"]}); o["from"] = where[o["first"]]["chapter"]; o["at"] = where[o["first"]].get("label") or ""
+            fam = {o["name"]: o["family"] for o in forms}; B = collections.Counter(); W = collections.Counter(); N1 = collections.Counter(); W1 = collections.Counter()
+            for b, c in vote.items():
+                g = collections.Counter()
+                for nm, k in c.items(): g[fam[nm]] += k; W[fam[nm]] += k; W1[nm] += k
+                B[g.most_common(1)[0][0]] += 1; N1[c.most_common(1)[0][0]] += 1
+            best = max(B, key=lambda g: (B[g], W[g])); m = max((o for o in forms if o["family"] == best), key=lambda o: (N1[o["name"]], W1[o["name"]])); m["main"] = True; x["forms"] = forms
+            x["main"] = str(max(vote, key=lambda b: vote[b][m["name"]]))
+        else:   # one body throughout: the book whose age is the age they are in most books
+            D = {n: (b.get("drawn") or {}).get("years") for n, b in x["books"].items()}; x["main"] = max(x["books"], key=lambda n: (sum(1 for v in D.values() if v is not None and D[n] is not None and abs(v - D[n]) <= 1), x["books"][n].get("scenes", 0))) if x["books"] else ""
+    j.each(one, C)
 def polish(pid):
     """Settles ages and hair for a project whose tabs are already built, without touching anything else."""
     p = library.find(pid); j = Job(pid); j.save = lambda: None; rd = lambda r, n: library.load(path(r), n); L = rd(f"data/{pid}.json", []); I = {x["id"]: x for x in L}; full = rd(f"prompts/{pid}-scenes.json", []); OF = rd(f"data/{pid}-outfits.json", {}) or {}
-    told = rd(f"data/{pid}-about.json", {}) or {}; how_old(j, pid, I, full, p); family(j, I, told); hair_for(j, I, full, OF); time_moves(j, pid, I, full, p); d = f"{OUT}/{pid}"; os.makedirs(d, exist_ok=True); pg = rd(f"data/{pid}-scenes.json", {}); by = {s["id"]: s.get("ages") for s in full}
+    told = rd(f"data/{pid}-about.json", {}) or {}; how_old(j, pid, I, full, p); family(j, I, told); hair_for(j, I, full, OF); time_moves(j, pid, I, full, p); body_forms(j, I, full, json.loads(json.dumps(I))); d = f"{OUT}/{pid}"; os.makedirs(d, exist_ok=True); pg = rd(f"data/{pid}-scenes.json", {}); by = {s["id"]: s.get("ages") for s in full}
     for s in pg.get("scenes", []): s.pop("ages", None); s.update({"ages": by[s["id"]]} if by.get(s["id"]) else {})
     library.dump(d + "/full.json", full); library.dump(d + "/scenes.json", pg); library.dump(d + "/items.json", L); library.dump(d + "/outfits.json", OF); return dict(j.bad), j.usd
 def describe(pid):
@@ -506,7 +558,7 @@ def build(j):
     order = lambda s: (s["book"], s["id"]); full = sorted(full0 + new + lost, key=order); names = {**{i: x["name"] for i, x in items.items() if x["type"] == "character"}, **(page0.get("names") or {})}
     for s in full: [names.setdefault(i, d["name"]) for i, d in s["looks"].items()]
     page = sorted((page0.get("scenes") or []) + [{k: v for k, v in s.items() if k != "looks"} for s in new + lost], key=order); d = f"{OUT}/{pid}"; os.makedirs(d, exist_ok=True)
-    told = about(j, pid, items, full, p, told); how_old(j, pid, items, full, p); family(j, items, told); hair_for(j, items, full, OF); time_moves(j, pid, items, full, p); by = {s["id"]: s.get("ages") for s in full}
+    told = about(j, pid, items, full, p, told); how_old(j, pid, items, full, p); family(j, items, told); hair_for(j, items, full, OF); time_moves(j, pid, items, full, p); body_forms(j, items, full, old); by = {s["id"]: s.get("ages") for s in full}
     for s in page: s.pop("ages", None); s.update({"ages": by[s["id"]]} if by.get(s["id"]) else {})
     if j.stop: raise Stopped()
     L = sorted(items.values(), key=lambda x: (("character", "location", "object").index(x["type"]), -x["mentions"], x["id"])); c = collections.Counter(x["type"] for x in L)

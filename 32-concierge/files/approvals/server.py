@@ -99,11 +99,11 @@ def outfit(project, item, style, note):
     c, o = next((c, o) for c, L in outfits(project).items() for o in L if o["id"] == item)
     it = next(x for x in data(f"data/{project}.json") if x["id"] == c); f = picture(project, style, it, o["books"][0])
     if not f: raise ValueError("no main picture")
-    n = str(o["books"][0]); age, young = drawn(project, it, n); own = look_of(project, style, young); h = (o.get("hair") or {}).get("text")
+    n = str(o["books"][0]); now = body_in(project, it, o["scenes"]); _, usual = forms(project, it); alt = now if now and now is not usual else None; f2 = alt and picture(project, style, alt, n); f = f2 or f; age, young = drawn(project, it, n); own = look_of(project, style, young); h = (o.get("hair") or {}).get("text")
     fin = o.get("finish") or ""; sh = (o.get("shoes") or {}).get("text")
-    t = f"Create one finished book illustration.\n\nART STYLE: {own}\n\nReference image 1 shows a character in different clothes. Use it ONLY for who they are: the same face, {'hair colour and length' if h else 'hair'}, skin, build, marks and any unusual body parts, in the same art style. Nothing else carries over. Every piece of clothing, the belt, anything hanging from it, the footwear{', the hairstyle' if h else ''} and the background in the reference belong to another outfit and must not appear.\n\n" + (f"AGE: {age}\n\n" if age else "") + f"OUTFIT, from the book: {o['look']}\n\n" + (f"HOW IT IS MADE: {fin}\n\n" if fin else "") + (f"HAIR, done for this outfit: {h} Draw this hairstyle clearly, in place of the one in the reference, as the style's own version of it. If it is put up, no loose strands hang over the face or shoulders.\n\n" if h else "") + (f"ON THE FEET: {sh} Show them: let the hem clear the toes.\n\n" if sh else "") + "The clothes must look exactly as rich or as poor as described, even where the art style is grim: a fine gown is spotless, sumptuous and regal. Where the description leaves a gap, fill it at the same level of finery, and keep them fully dressed. One full-length figure from head to feet, three-quarter front view, standing the way someone dressed like this would, on a quiet plain ground."
+    t = f"Create one finished book illustration.\n\nART STYLE: {own}\n\nReference image 1 shows a character in different clothes. Use it ONLY for who they are: the same face, {'hair colour and length' if h else 'hair'}, skin, build, marks{'' if now else ' and any unusual body parts'}, in the same art style. Nothing else carries over. Every piece of clothing, the belt, anything hanging from it, the footwear{', the hairstyle' if h else ''} and the background in the reference belong to another outfit and must not appear.\n\n" + (f"THEIR BODY WHILE THEY WEAR THIS, MOST IMPORTANT: {now['body']} Follow this wherever the reference shows something else, and keep the difference in plain view: no sleeve or glove hides it.\n\n" if now else "") + (f"AGE: {age}\n\n" if age else "") + f"OUTFIT, from the book: {o['look']}\n\n" + (f"HOW IT IS MADE: {fin}\n\n" if fin else "") + (f"HAIR, done for this outfit: {h} Draw this hairstyle clearly, in place of the one in the reference, as the style's own version of it. If it is put up, no loose strands hang over the face or shoulders.\n\n" if h else "") + (f"ON THE FEET: {sh} Show them: let the hem clear the toes.\n\n" if sh else "") + "The clothes must look exactly as rich or as poor as described, even where the art style is grim: a fine gown is spotless, sumptuous and regal. Where the description leaves a gap, fill it at the same level of finery, and keep them fully dressed. One full-length figure from head to feet, three-quarter front view, standing the way someone dressed like this would, on a quiet plain ground."
     if young: t += " This may be a young person: draw them at the age shown, fully covered by the clothes described, with a neutral natural pose and no glamour styling."
-    return t + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal.", "3:4", Refs([f], {c: chosen(project, style, it, o["books"][0])})
+    return t + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal.", "3:4", Refs([f], {alt["id"]: chosen(project, style, alt, n)} if f2 else {c: chosen(project, style, it, o["books"][0]), **({alt["id"]: ""} if alt else {})})
 def then(project, it, scene):
     """The age someone is in one scene when that differs from the rest of the book: typed on the scene, else found in the text. -> (text, years or 0) or None"""
     if not it or not scene: return None
@@ -122,6 +122,22 @@ def aged(project, it, book, look, scene=None):
     if not text: return look
     was = look.get("age") or []; old = [t for t in was if t in d.get("other", [])]; drop = set(d.get("drop", []))
     return {**{k: [t for t in v if t not in drop] for k, v in look.items()}, "age": old if was and len(old) == len(was) and not then(project, it, scene) else [text]}
+def forms(project, it):
+    """Someone's bodies through the story, when there is more than one, and the one shown by default."""
+    F = (it or {}).get("forms") or []; k = (STORE["state"].get(project, {}).get("main") or {}).get((it or {}).get("id")); return F, next((o for o in F if o["id"] == k), None) or next((o for o in F if o.get("main")), None)
+def body_in(project, it, scenes=(), book=""):
+    """Their body in these scenes, or for most of a book: the form that fits most of them."""
+    F, m = forms(project, it)
+    if not F: return None
+    n = {o["id"]: len(set(scenes) & set(o["scenes"])) if scenes else sum(s.split("-")[1] == str(book) for s in o["scenes"]) for o in F}; best = max(F, key=lambda o: (n[o["id"]], o is m)); return best if n[best["id"]] else m
+def changed(project, item, style, note):
+    """The same person as in their main picture, in the same clothes, with the body they have at another time."""
+    it = next(x for x in data(f"data/{project}.json") if x["type"] == "character" and any(o["id"] == item for o in x.get("forms") or [])); o = next(o for o in it["forms"] if o["id"] == item); _, m = forms(project, it); b = str(o["books"][0]); f = picture(project, style, it, b)
+    if not f: raise ValueError("no main picture")
+    age, young = drawn(project, it, b); own = look_of(project, style, young)
+    t = f"Create one finished book illustration.\n\nART STYLE: {own}\n\nReference image 1 shows a character. Draw the SAME person at another time in the story, in the same art style and much the same clothes: identical face, hair and skin.\n\nWHAT IS DIFFERENT NOW, MOST IMPORTANT, their body: {o['body']}\n\n" + (f"In the reference their body may be drawn as it is at another time ({m['body']}). Do not copy that part. " if m and m is not o else "") + "Draw every part of the body exactly as described above and make the difference plain to see: cut, roll or pin a sleeve, glove or collar out of the way if it would hide it.\n\n" + (f"AGE: {age}\n\n" if age else "") + "One full-length figure from head to feet, three-quarter front view, turned so the changed part faces us, standing naturally, on a quiet plain ground."
+    if young: t += " This may be a young person: draw them at the age shown, in ordinary, fully covering clothes, with a neutral natural pose and no glamour styling."
+    return t + (f"\n\nCHANGES ASKED FOR: {note}" if note else "") + "\n\nNo text, lettering, signature or seal.", "3:4", Refs([f], {it["id"]: chosen(project, style, it, b)})
 def main_hair(project, it, book):
     """How the hair and shoes go with the clothes of the main picture, which are the ones first worn in that book."""
     L = [(min(s for s in o["scenes"] if s.split("-")[1] == str(book)), o) for o in outfits(project).get(it["id"], []) if any(s.split("-")[1] == str(book) for s in o["scenes"])]
@@ -133,7 +149,7 @@ def revise(project, item, style, book, note, ref):
     if not f: return (text, ar, *r)
     refs = r[0] if r else Refs(); refs = refs if isinstance(refs, Refs) else Refs(refs); refs.append(f)
     return text + f"\n\nTHIS IS A REDRAW. Reference image {len(refs)} is the last version of this same picture. Draw it again with these changes fully and clearly made:\n\nCHANGES ASKED FOR, MOST IMPORTANT: {note}\n\nWhere a change disagrees with the description above, the change wins, except that anything said above about young people always holds. Everything the changes don't touch stays as it is in reference image {len(refs)}: the same face, pose, framing, background, colours and art style.", ar, refs
-ORDER = ("age", "height", "build", "face", "hair", "eyes", "marks", "clothing", "condition", "other", "accessories")
+ORDER = ("age", "body", "height", "build", "skin", "face", "hair", "eyes", "marks", "clothing", "condition", "other", "accessories")
 def moment(project, item, style, note):
     """One picture of a moment: its people, place and things come from the pictures already made of them."""
     items = {x["id"]: x for x in data(f"data/{project}.json")}; full = {x["id"]: x for x in data(f"prompts/{project}-scenes.json")}
@@ -151,12 +167,15 @@ def moment(project, item, style, note):
         L = outfits(project).get(c, []); w = (s.get("wear") or {}).get(c); o = next((o for o in L if o["id"] == w), None) or (None if w == "none" else next((o for o in L if item in o["scenes"]), None))
         worn = o if o and picture(project, style, o, book) else None
         if o and not worn: refs.used[o["id"]] = ""
-        name = it["name"] if it else here["name"]; young |= drawn(project, it, book, s)[1] if it else here.get("age") != "adult"; now = then(project, it, s)
+        name = it["name"] if it else here["name"]; young |= drawn(project, it, book, s)[1] if it else here.get("age") != "adult"; now = then(project, it, s); bod = body_in(project, it, [item], book) if it else None; _, usual = forms(project, it); alt = bod if bod and bod is not usual else None
         if here: L1 = aged(project, it, book, here["look"], s); look = [t for k in ORDER for t in (L1.get(k) or [])[:6 if k == "accessories" else 5]]
         else: b = it["books"].get(book) or next(iter(it["books"].values())); d = b.get("drawn") or {}; age = drawn(project, it, book, s)[0]; look = ([age] if age else []) + [l["text"] for l in b["looks"] if not (age and (l.get("slot") == "age" or l["text"] in d.get("drop", []) + d.get("other", [])))][:16]
         if o and not here: look = [t for t in look] + ["wearing: " + o["look"]]
         if o and not now and (o.get("hair") or {}).get("text"): look.insert(1, "hair, unless something here says otherwise: " + o["hair"]["text"])
-        lines.append((ref({**worn, "name": name}, "the character, in the outfit they wear here,") if worn else ref(it, "the character") if it else f"There is no reference image of {name}.") + (f" This moment happens at another time in their life. Here they are {now[0]}. Draw them clearly at that age, as the same person: the same eyes, skin, natural hair colour and features as the reference, with the face, height and build of that age. Leave out scars, size or anything else that belongs to another age. In this moment: " if now else " Keep the same face, hair, build and age as the reference where there is one. In this moment: ") + "; ".join(look)[:1500])
+        af = alt and not worn and picture(project, style, alt, book)
+        if alt and not af: refs.used[alt["id"]] = chosen(project, style, alt, book)
+        if bod: look.insert(1 if look else 0, "THEIR BODY HERE, over anything a reference shows: " + bod["body"])
+        lines.append((ref({**worn, "name": name}, "the character, in the outfit they wear here,") if worn else ref({**alt, "name": name}, "the character, with the body they have here,") if af else ref(it, "the character") if it else f"There is no reference image of {name}.") + (f" This moment happens at another time in their life. Here they are {now[0]}. Draw them clearly at that age, as the same person: the same eyes, skin, natural hair colour and features as the reference, with the face, height and build of that age. Leave out scars, size or anything else that belongs to another age. In this moment: " if now else " Keep the same face, hair, build and age as the reference where there is one. In this moment: ") + "; ".join(look)[:1900])
     L = items.get(s.get("location") or "")
     if L:
         Q = places(project).get(L["id"], []); w = s.get("spot"); o = next((o for o in Q if o["id"] == w), None) or (None if w == "none" else next((o for o in Q if item in o["scenes"]), None))
@@ -174,7 +193,7 @@ def touch(project, style, f, note):
     """A finished scene with only some of its people or objects brought up to date, everything else left as it is."""
     item = str(f["item"]); old = next(p for p in STORE["pics"].values() if p["asset"] == f["from"] and p["project"] == project and p["style"] == style and p["item"] == item); src = shot(old["asset"])
     items = {x["id"]: x for x in data(f"data/{project}.json")}; full = {x["id"]: x for x in data(f"prompts/{project}-scenes.json")}; base = full.get(item, {}); s = {**base, **STORE["scenes"].get(f"{project}~{item}", {})}; book = str(s.get("book") or "")
-    was = old.get("used") or {str(k): str(v) for k, v in (f.get("was") or {}).items()}; refs = Refs([src], dict(was)); refs.size = old.get("size") or "1K"; lines = []; young = False; W = {o["id"]: (c, o) for c, L in outfits(project).items() for o in L}
+    was = old.get("used") or {str(k): str(v) for k, v in (f.get("was") or {}).items()}; refs = Refs([src], dict(was)); refs.size = old.get("size") or "1K"; lines = []; young = False; W = {**{o["id"]: (c, o) for c, L in outfits(project).items() for o in L}, **{o["id"]: (x["id"], o) for x in items.values() for o in x.get("forms") or []}}
     if not src: raise ValueError("no picture")
     for i in dict.fromkeys(str(x) for x in f["swap"]):
         c, o = W.get(i, (i, None)); it = items.get(c); now = chosen(project, style, o or it, book) if it and it["type"] != "location" else ""; new = shot(now)
@@ -184,8 +203,8 @@ def touch(project, style, f, note):
         refs.append(new); refs.used[i] = now
         if it["type"] == "object": lines.append(f"The object {it['name']}.{see} Make it match reference image {len(refs)}: shape, materials, colours and markings, at the same size, angle and place.")
         else:
-            here = (base.get("looks") or {}).get(c) or {}; s0 = {**s, "id": item}; young |= drawn(project, it, book, s0)[1]; now = then(project, it, s0); wear = "; ".join(here.get("look", {}).get("clothing") or [])
-            lines.append(f"The character {it['name']}.{see} Make them match reference image {len(refs)}: " + (f"eyes, skin, natural hair colour and features, but at the age they are in this moment, {now[0]}, with the face, height and build of that age" if now else "face, hair, skin, build, age and marks") + (", and the outfit too" if o else f". Their clothes in this moment: {wear[:400]}" if wear else ". Keep the clothes they wear in image 1") + ". Keep their pose, position, size, expression, what they hold and the light on them.")
+            here = (base.get("looks") or {}).get(c) or {}; s0 = {**s, "id": item}; young |= drawn(project, it, book, s0)[1]; now = then(project, it, s0); bod = body_in(project, it, [item], book); wear = "; ".join(here.get("look", {}).get("clothing") or [])
+            lines.append(f"The character {it['name']}.{see} Make them match reference image {len(refs)}: " + (f"eyes, skin, natural hair colour and features, but at the age they are in this moment, {now[0]}, with the face, height and build of that age" if now else "face, hair, skin, build, age and marks") + (", and the outfit too" if o and not i.startswith("bf-") else f". Their clothes in this moment: {wear[:400]}" if wear else ". Keep the clothes they wear in image 1") + ". " + (f"Their body in this moment: {bod['body']} " if bod else "") + "Keep their pose, position, size, expression, what they hold and the light on them.")
     if not lines or len(refs) > 13: raise ValueError("needs a whole redraw")
     t = f"Reference image 1 is a finished illustration of this moment: {s.get('moment', '')}\n\nReturn image 1 again with ONLY this changed:\n- " + "\n- ".join(lines) + "\n\nEverything else stays exactly as it is in image 1: same framing, every other person, creature and object, the place, colours, lines and art style. Do not redraw, move, add or remove anything else."
     if young: t += " Some of these may be young people: keep them at the age shown, fully dressed in ordinary covering clothes, with no glamour styling."
@@ -195,6 +214,7 @@ def prompt(project, item, style, book, note):
     """The picture is asked for from the book's own description, never by name."""
     if item.startswith(("sc-", "my-")): return moment(project, item, style, note)
     if item.startswith("of-"): return outfit(project, item, style, note)
+    if item.startswith("bf-"): return changed(project, item, style, note)
     if item.startswith("pl-"): return inner(project, item, style, note)
     if item == "_style":
         scene = library.find(project)["scene"]
@@ -202,10 +222,10 @@ def prompt(project, item, style, book, note):
     it = next(x for x in data(f"data/{project}.json") if x["id"] == item)
     st = data("prompts/styles.json")[style]; own = json.load(open(f"{SITE}/prompts/locked.json", encoding="utf-8")).get(project, {}).get(style)
     if it["type"] == "character":
-        n = book if book in it["books"] else next(iter(it["books"])); b = it["books"][n]; age, young = drawn(project, it, n); d = b.get("drawn") or {}; ok = lambda l: not (age and (l.get("slot") == "age" or l["text"] in d.get("drop", []) + d.get("other", []))); seen = [l for l in b["looks"] + b["changes"] if ok(l)]; h = main_hair(project, it, n)
+        n = book if book in it["books"] else it.get("main") if it.get("main") in it["books"] else next(iter(it["books"])); F, usual = forms(project, it); bod = (body_in(project, it, book=n) if book in it["books"] else usual) if F else None; b = it["books"][n]; age, young = drawn(project, it, n); d = b.get("drawn") or {}; ok = lambda l: not (bod and l.get("slot") == "body") and not (age and (l.get("slot") == "age" or l["text"] in d.get("drop", []) + d.get("other", []))); seen = [l for l in b["looks"] + b["changes"] if ok(l)]; h = main_hair(project, it, n)
         look = "\n".join("- " + l["text"] for l in [l for l in b["looks"] if ok(l)][:30]) or "\n".join("- " + l["text"] for l in seen[:10])
         if not look: raise ValueError("no description")
-        what = "CHARACTER, described only by these facts from the book:\n" + (f"- Age: {age}\n" if age else "") + look + h + ("\n\nThese facts are about a whole people or kind of creature: draw ONE typical member." if it.get("group") else "") + "\n\nOne full-length figure, three-quarter front view, standing naturally, on a quiet plain ground in the same art style. Follow every fact. Where two outfits or states conflict, use the first listed. Keep anything not described plain."
+        what = "CHARACTER, described only by these facts from the book:\n" + (f"- Age: {age}\n" if age else "") + (f"- THEIR BODY, MOST IMPORTANT, in plain view and not hidden by a sleeve or glove: {bod['body']}\n" if bod else "") + look + h + ("\n\nThese facts are about a whole people or kind of creature: draw ONE typical member." if it.get("group") else "") + "\n\nOne full-length figure, three-quarter front view, standing naturally, on a quiet plain ground in the same art style. Follow every fact. Where two outfits or states conflict, use the first listed. Keep anything not described plain."
         pose = data("prompts/styles.json").get(style + "~pose")
         if pose and not young: what = what.replace("One full-length figure, three-quarter front view, standing naturally, on a quiet plain ground in the same art style.", pose).replace(" Keep anything not described plain.", "")
         if young: st = look_of(project, style, True); own = None
