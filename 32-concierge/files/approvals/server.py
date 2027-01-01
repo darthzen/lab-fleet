@@ -124,6 +124,13 @@ def main_hair(project, it, book):
     """How the hair and shoes go with the clothes of the main picture, which are the ones first worn in that book."""
     L = [(min(s for s in o["scenes"] if s.split("-")[1] == str(book)), o) for o in outfits(project).get(it["id"], []) if any(s.split("-")[1] == str(book) for s in o["scenes"])]
     o = min(L, key=lambda x: x[0])[1] if L else {}; return "".join(f"\n- {k}, unless a fact above says otherwise: {(o.get(f) or {}).get('text')}" for k, f in (("Hair", "hair"), ("Footwear", "shoes")) if (o.get(f) or {}).get("text"))
+def revise(project, item, style, book, note, ref):
+    """The picture someone asked to change, drawn again with their note built in. -> what prompt() gives, with that picture as the last reference"""
+    p = next((p for p in STORE["pics"].values() if p["asset"] == ref and p["project"] == project and p["item"] == item), None); known = p or any(ref in (x.get("art") or {}).get(style, []) for x in data(f"data/{project}.json") if x["id"] == item); f = shot(ref) if known and note else None
+    text, ar, *r = prompt(project, item, style, book, "" if f else note)
+    if not f: return (text, ar, *r)
+    refs = r[0] if r else Refs(); refs = refs if isinstance(refs, Refs) else Refs(refs); refs.append(f)
+    return text + f"\n\nTHIS IS A REDRAW. Reference image {len(refs)} is the last version of this same picture. Draw it again with these changes fully and clearly made:\n\nCHANGES ASKED FOR, MOST IMPORTANT: {note}\n\nWhere a change disagrees with the description above, the change wins, except that anything said above about young people always holds. Everything the changes don't touch stays as it is in reference image {len(refs)}: the same face, pose, framing, background, colours and art style.", ar, refs
 ORDER = ("age", "height", "build", "face", "hair", "eyes", "marks", "clothing", "condition", "other", "accessories")
 def moment(project, item, style, note):
     """One picture of a moment: its people, place and things come from the pictures already made of them."""
@@ -234,7 +241,7 @@ def redraw():
         if v.get("status") != "drawing" or not a: continue
         try:
             if "fix" in a: item, book, *rest = touch(v["project"], v["style"], a["fix"], a["note"])
-            else: item, book = v["item"], a["book"]; rest = prompt(v["project"], item, v["style"], book, a["note"])
+            else: item, book = v["item"], a["book"]; rest = revise(v["project"], item, v["style"], book, a["note"], a["from"]) if a.get("from") else prompt(v["project"], item, v["style"], book, a["note"])
             draw((k, v["project"], item, v["style"], book, *rest), a["size"])
         except Exception as x:
             print("redraw", k, repr(x)[:160], flush=True)
@@ -366,12 +373,12 @@ class H(BaseHTTPRequestHandler):
             if not OR_KEY: return self.send(503, "Drawing isn't set up here.")
             try:
                 r = json.loads(b); project, style, note = (str(r.get(x) or "") for x in ("project", "style", "note"))
-                size = r.get("size") if r.get("size") in ("1K", "2K", "4K") else "1K"; want = [(str(x["item"]), str(x.get("book") or "")) for x in (r["items"] if "items" in r else [r] if "item" in r else [])][:300]; fix = list(r.get("fix") or [])[:300]
+                size = r.get("size") if r.get("size") in ("1K", "2K", "4K") else "1K"; want = [(str(x["item"]), str(x.get("book") or ""), str(x.get("from") or "")[:200]) for x in (r["items"] if "items" in r else [r] if "item" in r else [])][:300]; fix = list(r.get("fix") or [])[:300]
                 assert (want or fix) and re.fullmatch(r"[a-z0-9-]{1,60}", project)
             except Exception: return self.send(400, "That one can't be drawn yet.")
             jobs = []; asks = {}; now = time.time()
-            for item, book in want:
-                try: jobs.append((f"{project}~{style}~{item}", project, item, style, book, *prompt(project, item, style, book, note[:1500]))); asks[jobs[-1][0]] = {"book": book, "note": note[:1500], "size": size}
+            for item, book, src in want:
+                try: jobs.append((f"{project}~{style}~{item}", project, item, style, book, *(revise(project, item, style, book, note[:1500], src) if src else prompt(project, item, style, book, note[:1500])))); asks[jobs[-1][0]] = {"book": book, "note": note[:1500], "size": size, **({"from": src} if src else {})}
                 except Exception: pass
             for f in fix:
                 try: item, book, *rest = touch(project, style, f, note[:1500])
