@@ -492,7 +492,7 @@ def build(j):
         for n, b in BK.items():
             T = list(b["text"].items()); m = len(T)
             for k in sorted({0, m // 5, 2 * m // 5, 3 * m // 5, 4 * m // 5, m - 1})[:6 if len(BK) > 3 else 9]: q = list(T[k][1]["paragraphs"].values()); a = 2 if k % 2 == 0 and len(q) > 12 else len(q) // 2; sm.append(f"[book {n} {T[k][0]}] " + " ".join(" ".join(q[a:a + 9]).split()[:260]))
-        lib = [x for x in library.load(f"{library.SITE}/data/styles.json", []) if not x.get("hidden")]
+        import styles; lib = [x for x in styles.lay("data/styles.json", library.load(f"{library.SITE}/data/styles.json", [])) if not x.get("hidden") and x.get("state", "ready") == "ready"]
         try: st = j.ask(TONE, STYLE, "SAMPLES\n" + "\n\n".join(sm) + "\n\nSCENES\n" + "\n".join(f"{s['title']}: {s['summary']} ({s['place']})" for s in new if s.get("key"))[:9000] + "\n\nLIBRARY\n" + "\n".join(f"{x['key']} | {x['name']} | {x['line']}" for x in lib), STYLE_S, "medium")
         except RuntimeError: j.bad["style"] += 1
         if st.get("recommended") not in {x["key"] for x in lib}: st.pop("recommended", None)

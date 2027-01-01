@@ -3,7 +3,7 @@ Standard library only. The page, book data and pictures live in /data/site and a
 copied in out of band (this repo is public; the books are not). See templates/approvals.yaml."""
 import base64, hashlib, hmac, json, os, re, secrets, threading, time, urllib.parse, urllib.request
 import signal
-import builder, extra, library
+import builder, extra, styles, library
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 D = os.environ.get("DATA_DIR", "/data"); SITE = os.path.realpath(D + "/site"); UP = D + "/uploads"; DB = D + "/db.json"
 PIN = os.environ.get("APPROVALS_PIN", "").strip()  # unset: no sign-in
@@ -52,6 +52,8 @@ def data(path):
     f = builder.path(path); m = re.match(r"(?:data|prompts)/([a-z0-9-]+?)(?:-scenes|-places)?\.json$", path); x = m and extra.file(m.group(1)); own = bool(x) and os.path.exists(x)
     t = (os.path.exists(f) and os.path.getmtime(f), own and os.stat(x).st_mtime_ns)
     if not t[0] and not (own and path.endswith("-places.json")): raise FileNotFoundError(f)
+    if path.endswith("/styles.json"): t = (*t, os.path.exists(styles.F) and os.stat(styles.F).st_mtime_ns)
+    if CACHE.get(path, (0,))[0] != t and path.endswith("/styles.json"): CACHE[path] = (t, styles.lay(path, json.load(open(f, encoding="utf-8"))))
     if CACHE.get(path, (0,))[0] != t: b = json.load(open(f, encoding="utf-8")) if t[0] else {}; CACHE[path] = (t, extra.lay(path, b) if own else b)
     return CACHE[path][1]
 class Refs(list):
@@ -196,9 +198,9 @@ def prompt(project, item, style, book, note):
     if item.startswith("pl-"): return inner(project, item, style, note)
     if item == "_style":
         scene = library.find(project)["scene"]
-        return f"Create one finished book illustration.\n\nART STYLE, MOST IMPORTANT: {json.load(open(f'{SITE}/prompts/styles.json', encoding='utf-8'))[style]}\n\nSCENE: {scene}\n\nIf the style limits colour or detail, the style wins. No text, lettering, signature or seal.", "3:2"
+        return f"Create one finished book illustration.\n\nART STYLE, MOST IMPORTANT: {data('prompts/styles.json')[style]}\n\nSCENE: {scene}\n\nIf the style limits colour or detail, the style wins. No text, lettering, signature or seal.", "3:2"
     it = next(x for x in data(f"data/{project}.json") if x["id"] == item)
-    st = json.load(open(f"{SITE}/prompts/styles.json", encoding="utf-8"))[style]; own = json.load(open(f"{SITE}/prompts/locked.json", encoding="utf-8")).get(project, {}).get(style)
+    st = data("prompts/styles.json")[style]; own = json.load(open(f"{SITE}/prompts/locked.json", encoding="utf-8")).get(project, {}).get(style)
     if it["type"] == "character":
         n = book if book in it["books"] else next(iter(it["books"])); b = it["books"][n]; age, young = drawn(project, it, n); d = b.get("drawn") or {}; ok = lambda l: not (age and (l.get("slot") == "age" or l["text"] in d.get("drop", []) + d.get("other", []))); seen = [l for l in b["looks"] + b["changes"] if ok(l)]; h = main_hair(project, it, n)
         look = "\n".join("- " + l["text"] for l in [l for l in b["looks"] if ok(l)][:30]) or "\n".join("- " + l["text"] for l in seen[:10])
@@ -233,6 +235,21 @@ def render(k, project, item, style, book, text, ar, refs=(), size="1K"):
                 return
             except Exception as x: print("render", k, type(x).__name__, getattr(x, "code", ""), flush=True); time.sleep(5)
     with LOCK: STORE["requests"][k] = {"project": project, "style": style, "item": item, "status": "failed", "error": err}; write()
+def paint(text, ar):
+    """One picture from words alone, kept like an upload. -> its id"""
+    err = "no picture"
+    with SLOTS:
+        for _ in range(3):
+            try:
+                q = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=json.dumps({"model": MODEL, "messages": [{"role": "user", "content": text}], "modalities": ["image", "text"], "image_config": {"aspect_ratio": ar, "image_size": "1K"}}).encode(), headers={"Authorization": "Bearer " + OR_KEY, "Content-Type": "application/json"})
+                m = json.load(urllib.request.urlopen(q, timeout=180))["choices"][0]["message"]
+                if not m.get("images"): err = (m.get("content") or err)[:200]; continue
+                b = base64.b64decode(m["images"][0]["image_url"]["url"].split(",", 1)[1]); e = kind(b); i = secrets.token_hex(16)
+                if not e: continue
+                with open(f"{UP}/{i}{e}", "wb") as f: f.write(b)
+                return i
+            except Exception as x: err = str(x)[:200]; time.sleep(3)
+    raise RuntimeError(err)
 def draw(x, size): threading.Thread(target=render, args=x, kwargs={"size": getattr(x[7], "size", "") if len(x) > 7 and getattr(x[7], "size", "") else size if x[2].startswith(("sc-", "my-")) else "1K"}, daemon=True).start()
 def redraw():
     """Pictures that were being drawn when the page restarted are asked for again."""
@@ -303,6 +320,7 @@ class H(BaseHTTPRequestHandler):
             with LOCK: S = {k: v for k, v in STORE.items() if k != "projects"}
             with LOCK: return self.js({"rev": STORE["rev"]} if q == f"rev={STORE['rev']}" else S)
         if path == "/data/projects.json": return self.js(library.projects())
+        if path == "/data/styles.json": return self.js(data("data/styles.json"))
         m = re.fullmatch(r"/data/([a-z0-9-]{1,60})-reading\.json", path)
         if m: d = library.reading(m.group(1)); return self.js(d) if d else self.send(404, "Not found")
         if path == "/api/folders": code, out = library.folders(urllib.parse.unquote(urllib.parse.parse_qs(q).get("path", [""])[0])); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
@@ -367,6 +385,13 @@ class H(BaseHTTPRequestHandler):
         if m:
             if self.body(1000) is None: return
             code, out = library.go(m.group(1)); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
+        m = re.fullmatch(r"/api/styles(?:/([a-z0-9-]{1,60}))?", self.path)
+        if m:
+            b = self.body(65536)
+            if b is None: return
+            try: r = json.loads(b); assert isinstance(r, dict)
+            except Exception: return self.send(400, "Bad data")
+            code, out = styles.change(m.group(1), r) if m.group(1) else styles.add(r); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
         if self.path == "/api/render":
             b = self.body(65536)
             if b is None: return
@@ -427,6 +452,10 @@ class H(BaseHTTPRequestHandler):
         code, out = library.part(m.group(1), int(m.group(2)), int(m.group(3)), self.rfile, n); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
     def do_DELETE(self):
         if JOB.match(self.path): return self.send(401, "Sign in first") if not self.ok() else self.pass_on()
+        m = re.fullmatch(r"/api/styles/([a-z0-9-]{1,60})", self.path)
+        if m:
+            if not self.ok(): return self.send(401, "Sign in first")
+            code, out = styles.remove(m.group(1)); return self.js(out, code) if isinstance(out, dict) else self.send(code, out)
         m = re.fullmatch(r"/api/library/([a-z0-9-]{1,60})(?:/(\d{1,3}))?", self.path)
         if not m: return self.change(False)
         if not self.ok(): return self.send(401, "Sign in first")
@@ -438,4 +467,4 @@ def leave(*_):
     """Told to stop: every record is already on disk, so finish what is being written and go."""
     def bye(): time.sleep(1); LOCK.acquire(timeout=5); os._exit(0)
     threading.Thread(target=bye, daemon=True).start()
-if __name__ == "__main__": signal.signal(signal.SIGTERM, leave); redraw(); ThreadingHTTPServer(("", int(os.environ.get("PORT", "8080"))), H).serve_forever()
+if __name__ == "__main__": signal.signal(signal.SIGTERM, leave); redraw(); styles.begin(paint, shot); ThreadingHTTPServer(("", int(os.environ.get("PORT", "8080"))), H).serve_forever()

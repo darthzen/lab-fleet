@@ -49,6 +49,8 @@ data:
     {{- .Files.Get "files/approvals/builder.py" | nindent 4 }}
   extra.py: |
     {{- .Files.Get "files/approvals/extra.py" | nindent 4 }}
+  styles.py: |
+    {{- .Files.Get "files/approvals/styles.py" | nindent 4 }}
   runner.py: |
     {{- .Files.Get "files/approvals/runner.py" | nindent 4 }}
 ---
@@ -88,7 +90,7 @@ spec:
       labels:
         app: tapestry-approvals
       annotations:
-        checksum/server: {{ printf "%s%s%s%s%s%s" (.Files.Get "files/approvals/extra.py") (.Files.Get "files/approvals/builder.py") (.Files.Get "files/approvals/server.py") (.Files.Get "files/approvals/reader.py") (.Files.Get "files/approvals/library.py") (.Files.Get "files/approvals/intake.py") | sha256sum }}
+        checksum/server: {{ printf "%s%s%s%s%s%s%s" (.Files.Get "files/approvals/extra.py") (.Files.Get "files/approvals/styles.py") (.Files.Get "files/approvals/builder.py") (.Files.Get "files/approvals/server.py") (.Files.Get "files/approvals/reader.py") (.Files.Get "files/approvals/library.py") (.Files.Get "files/approvals/intake.py") | sha256sum }}
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
@@ -172,7 +174,7 @@ spec:
       labels:
         app: tapestry-jobs
       annotations:
-        checksum/runner: {{ printf "%s%s%s%s%s" (.Files.Get "files/approvals/runner.py") (.Files.Get "files/approvals/extra.py") (.Files.Get "files/approvals/builder.py") (.Files.Get "files/approvals/reader.py") (.Files.Get "files/approvals/library.py") | sha256sum }}
+        checksum/runner: {{ printf "%s%s%s%s%s%s" (.Files.Get "files/approvals/runner.py") (.Files.Get "files/approvals/extra.py") (.Files.Get "files/approvals/styles.py") (.Files.Get "files/approvals/builder.py") (.Files.Get "files/approvals/reader.py") (.Files.Get "files/approvals/library.py") | sha256sum }}
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
