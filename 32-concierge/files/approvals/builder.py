@@ -7,7 +7,7 @@ import library, reader
 from reader import API, KEY, Bad, arr, enum, fit, norm, obj, S
 D = os.environ.get("DATA_DIR", "/data"); OUT = D + "/built"; WORK = D + "/build"; N = {"type": "integer"}; B = {"type": "boolean"}
 WRITER = ("openai/gpt-6.1-terra", "anthropic/claude-sonnet-5.6"); JUDGE = ("openai/gpt-6.2-sol", "anthropic/claude-sonnet-5.6"); TONE = ("anthropic/claude-sonnet-5.6", "openai/gpt-6.1-terra"); FIND = ("deepseek/deepseek-v4.1-flash-1214", "z-ai/glm-5.3-flash")
-RUN = {}; CV = threading.Condition(); LINE = []
+RUN = {}; CV = threading.Condition()
 for x in (OUT, WORK): os.makedirs(x, exist_ok=True)
 STEPS = [("cast", "Working out who is who"), ("scenes", "Splitting chapters into scenes"), ("looks", "Tracking what everyone looks like"), ("places", "Finding places and key objects"), ("moments", "Choosing the moment to draw in each scene"), ("outfits", "Working out outfits"), ("parts", "Finding the places inside each location"), ("facts", "Collecting every description of each place and object"), ("keys", "Picking the scenes that matter most"), ("style", "Reading the tone and suggesting a style"), ("about", "Writing who each character is"), ("ages", "Settling how old to draw everyone"), ("hair", "Finishing each outfit, from hair to shoes"), ("when", "Finding flashbacks and time skips")]
 class Stopped(Exception): pass
@@ -531,7 +531,7 @@ def start(pid, more=False):
     with CV:
         if active(pid): RUN[pid].more = more or getattr(RUN[pid], "more", False); return 202, {"ok": 1}
         if not any(k[0] == pid and v.get("run") and (not p.get("static") or int(k[1]) in p["added"]) for k, v in list(reader.LAST.items())): return 400, "Read some chapters first, then build the tabs."
-        RUN[pid] = Job(pid); RUN[pid].save(); LINE.append(pid); CV.notify_all()
+        RUN[pid] = Job(pid); RUN[pid].save(); threading.Thread(target=work, args=(pid, RUN[pid]), daemon=True).start()
     return 202, {"ok": 1}
 def stop(pid):
     with CV:
@@ -542,19 +542,17 @@ def status(pid):
 def forget(pid):
     import extra; extra.forget(pid)
     RUN.pop(pid, None); shutil.rmtree(f"{OUT}/{pid}", True); shutil.rmtree(f"{WORK}/{pid}", True)
-def worker():
-    while True:
-        with CV: CV.wait_for(lambda: LINE); pid = LINE.pop(0); j = RUN[pid]
-        t0 = time.time(); j.st.update(state="working", at=t0); j.save()
-        try: build(j); j.st.update(state="done", error=""); import extra; extra.rebuilt(pid)
-        except Stopped: j.st.update(state="stopped", error="")
-        except ValueError as x: j.st.update(state="failed", error=str(x)[:200])
-        except RuntimeError as x: j.st.update(state="failed", error=f"The model didn't answer: {x}. What's finished is kept, so trying again picks up from here.")
-        except Exception as x:
-            import traceback; traceback.print_exc(); j.st.update(state="failed", error="Something went wrong while putting it together. What's finished is kept, so trying again picks up from here.")
-        j.st.update(secs=round(time.time() - t0), usd=round(j.usd, 3), end=time.time()); j.st.pop("stopping", None); j.save(); j.pool.shutdown(wait=False, cancel_futures=True); print("build", pid, j.st["state"], j.st["secs"], "s", round(j.usd, 2), dict(j.bad), flush=True)
-        if getattr(j, "more", False) and j.st["state"] != "stopped": start(pid)
+def work(pid, j):
+    """Builds one project. Each has its own thread, so projects build side by side."""
+    t0 = time.time(); j.st.update(state="working", at=t0); j.save()
+    try: build(j); j.st.update(state="done", error=""); import extra; extra.rebuilt(pid)
+    except Stopped: j.st.update(state="stopped", error="")
+    except ValueError as x: j.st.update(state="failed", error=str(x)[:200])
+    except RuntimeError as x: j.st.update(state="failed", error=f"The model didn't answer: {x}. What's finished is kept, so trying again picks up from here.")
+    except Exception as x:
+        import traceback; traceback.print_exc(); j.st.update(state="failed", error="Something went wrong while putting it together. What's finished is kept, so trying again picks up from here.")
+    j.st.update(secs=round(time.time() - t0), usd=round(j.usd, 3), end=time.time()); j.st.pop("stopping", None); j.save(); j.pool.shutdown(wait=False, cancel_futures=True); print("build", pid, j.st["state"], j.st["secs"], "s", round(j.usd, 2), dict(j.bad), flush=True)
+    if getattr(j, "more", False) and j.st["state"] != "stopped": start(pid)
 def begin():
     for pid in os.listdir(WORK):   # a restart carries on where it stopped
-        if library.load(f"{WORK}/{pid}/status.json", {}).get("state") in ("waiting", "working") and library.find(pid): RUN[pid] = Job(pid); LINE.append(pid)
-    threading.Thread(target=worker, daemon=True).start()
+        if library.load(f"{WORK}/{pid}/status.json", {}).get("state") in ("waiting", "working") and library.find(pid): RUN[pid] = Job(pid); threading.Thread(target=work, args=(pid, RUN[pid]), daemon=True).start()

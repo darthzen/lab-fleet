@@ -46,7 +46,7 @@ def models():
     try: return 200, reader.models()
     except Exception: return 502, "OpenRouter's model list didn't load."
 ROUTES = [("GET", "/api/models", lambda r: models()), ("GET", f"/api/reads/{P}", lambda r, p: (200, reader.recent(p))), ("GET", f"/api/queue/{P}", lambda r, p: (200, reader.queue(p))), ("GET", "/api/read/([0-9a-f]{12})", lambda r, i: one(i)), ("GET", f"/api/build/{P}", lambda r, p: (200, builder.status(p))),
-    ("POST", "/api/queue", queued), ("POST", f"/api/queue/{P}/stop", lambda r, p: reader.stop(p)), ("POST", f"/api/queue/{P}/go", lambda r, p: reader.resume()), ("POST", f"/api/build/{P}", lambda r, p: builder.start(p)), ("POST", f"/api/build/{P}/stop", lambda r, p: builder.stop(p)),
+    ("POST", "/api/queue", queued), ("POST", f"/api/queue/{P}/stop", lambda r, p: reader.stop(p)), ("POST", f"/api/queue/{P}/go", lambda r, p: reader.resume(p)), ("POST", f"/api/build/{P}", lambda r, p: builder.start(p)), ("POST", f"/api/build/{P}/stop", lambda r, p: builder.stop(p)),
     ("POST", "/api/extra", lambda r: extra.add(r)), ("POST", f"/api/extra/{P}/([a-z0-9-]{{1,120}})", lambda r, p, i: extra.again(p, i)), ("DELETE", f"/api/extra/{P}/([a-z0-9-]{{1,120}})", lambda r, p, i: extra.remove(p, i)),
     ("POST", "/in/busy", lambda r: (200, {"busy": reader.active(r["project"]) or builder.active(r["project"])})), ("POST", "/in/renumber", lambda r: (renumber(r), (200, {"ok": 1}))[1]), ("POST", "/in/forget", lambda r: (forget(r), (200, {"ok": 1}))[1])]
 def leave(*_):
