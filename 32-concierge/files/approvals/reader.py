@@ -116,7 +116,7 @@ def run(job, P, label):
     except Exception as x: print("read", job["id"], repr(x)[:200], flush=True); job.update(state="failed", error="Something went wrong while combining the answers. Try again.")
     finally:
         with open(f"{DIR}/{job['id']}.json", "w") as f: json.dump(job, f)
-QF = os.path.dirname(DIR) + "/queue.json"; CV = threading.Condition(); Q = {"items": [], "count": {}, "paused": ""}; LAST = {}; ROW = [0]; CLOSING = threading.Event()   # set when this process has been told to stop
+QF = os.path.dirname(DIR) + "/queue.json"; CV = threading.Condition(); Q = {"items": [], "count": {}, "paused": {}}; LAST = {}; ROW = {}; LANES = int(os.environ.get("READ_LANES", "4")); CREW = {}; CLOSING = threading.Event()   # set when this process has been told to stop
 def under_way(): return sum(x["state"] == "reading" for x in Q["items"])
 def index():
     """The newest finished reading of every chapter, so the page can show what's been read."""
@@ -146,7 +146,7 @@ def add(r):
     with CV:
         if not active(project): Q["count"][project] = {"total": 0, "done": 0, "failed": 0}
         now = {(x["book"], x["chapter"]) for x in Q["items"] if x["project"] == project}; new = [{"id": secrets.token_hex(6), "project": project, "book": b, "chapter": c, "models": ms, "judge": judge, "state": "waiting"} for b, c in W if (b, c) not in now]
-        Q["count"][project]["total"] += len(new); Q["items"] = new + Q["items"] if len(new) == 1 else Q["items"] + new; Q["paused"] = ""; ROW[0] = 0; T = Q.setdefault("then", []); T.append(project) if r.get("then") and project not in T else T.remove(project) if not r.get("then") and project in T else None; save(); CV.notify_all()
+        Q["count"][project]["total"] += len(new); Q["items"] = new + Q["items"] if len(new) == 1 else Q["items"] + new; Q["paused"].pop(project, None); ROW[project] = 0; T = Q.setdefault("then", []); T.append(project) if r.get("then") and project not in T else T.remove(project) if not r.get("then") and project in T else None; save(); crew(project)
     return 202, {"added": len(new), "already": len(W) - len(new)}
 def stop(project):
     """Drops everything still waiting. Chapters being read right now finish."""
@@ -156,19 +156,26 @@ def stop(project):
         if project in Q.get("then", []): Q["then"].remove(project)
         save()
     return 200, {"dropped": n}
-def resume():
-    with CV: Q["paused"] = ""; ROW[0] = 0; save(); CV.notify_all()
+def resume(project):
+    with CV: Q["paused"].pop(project, None); ROW[project] = 0; save(); crew(project)
     return 200, {"ok": 1}
 def queue(project):
     with CV:
         L = {}
         for (p, b, c), v in LAST.items():
             if p == project: L.setdefault(b, {})[c] = v
-        return {"items": [{k: x.get(k) for k in ("book", "chapter", "state", "run")} for x in Q["items"] if x["project"] == project], "count": Q["count"].get(project), "paused": Q["paused"], "then": project in Q.get("then", []), "last": L}
-def worker():
+        return {"items": [{k: x.get(k) for k in ("book", "chapter", "state", "run")} for x in Q["items"] if x["project"] == project], "count": Q["count"].get(project), "paused": Q["paused"].get(project, ""), "then": project in Q.get("then", []), "last": L}
+def crew(project):
+    """Every project has its own readers, so one never waits for another. Call with CV held."""
+    w = sum(x["project"] == project and x["state"] == "waiting" for x in Q["items"])
+    for _ in range(min(w, LANES - CREW.get(project, 0))): CREW[project] = CREW.get(project, 0) + 1; threading.Thread(target=worker, args=(project,), daemon=True).start()
+def worker(project):
+    """One of a project's readers: takes its next waiting chapter until there are none, then goes."""
     while True:
         with CV:
-            CV.wait_for(lambda: not CLOSING.is_set() and not Q["paused"] and any(x["state"] == "waiting" for x in Q["items"])); x = next(x for x in Q["items"] if x["state"] == "waiting"); x["state"] = "reading"; save()
+            x = None if CLOSING.is_set() or project in Q["paused"] else next((x for x in Q["items"] if x["project"] == project and x["state"] == "waiting"), None)
+            if x is None: CREW[project] -= 1; return
+            x["state"] = "reading"; save()
         job = {"id": secrets.token_hex(6), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "t": time.time(), "project": x["project"], "book": x["book"], "chapter": x["chapter"], "state": "reading", "models": [], "judge": {"id": x["judge"]}, "facts": []}; provider = False
         try:
             C = library.text(x["project"], x["book"])[x["chapter"]]
@@ -181,8 +188,8 @@ def worker():
         with CV:
             JOBS.pop(job["id"], None); note(job, LAST); Q["items"] = [y for y in Q["items"] if y["id"] != x["id"]]; c = Q["count"].get(x["project"])
             if c: c["done" if job["state"] == "done" else "failed"] += 1
-            ROW[0] = ROW[0] + 1 if provider else 0
-            if ROW[0] >= 4 and Q["items"] and not Q["paused"]: Q["paused"] = "Four chapters in a row got no answer from any model: " + (job["models"][0].get("error") or "no reason given")
+            ROW[project] = ROW.get(project, 0) + 1 if provider else 0
+            if ROW[project] >= 4 and active(project) and project not in Q["paused"]: Q["paused"][project] = "Four chapters in a row got no answer from any model: " + (job["models"][0].get("error") or "no reason given")
             go = x["project"] in Q.get("then", []) and not active(x["project"])
             if go: Q["then"].remove(x["project"])
             # each finished book refreshes the tabs while the rest is still being read
@@ -200,8 +207,9 @@ def begin():
     index()
     try: Q.update(json.load(open(QF)))
     except Exception: pass
+    if not isinstance(Q["paused"], dict): Q["paused"] = {x["project"]: Q["paused"] for x in Q["items"]} if Q["paused"] else {}   # written before each project had its own readers
     for x in Q["items"]: x["state"] = "waiting"; x.pop("run", None)
-    for _ in range(4): threading.Thread(target=worker, daemon=True).start()
+    with CV: [crew(p) for p in dict.fromkeys(x["project"] for x in Q["items"])]
 def get(i):
     if i in JOBS: return {**JOBS[i], "now": time.time()}
     try: return json.load(open(f"{DIR}/{i}.json"))
