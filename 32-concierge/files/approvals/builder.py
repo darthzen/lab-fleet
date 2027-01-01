@@ -9,7 +9,7 @@ D = os.environ.get("DATA_DIR", "/data"); OUT = D + "/built"; WORK = D + "/build"
 WRITER = ("openai/gpt-6.1-terra", "anthropic/claude-sonnet-5.6"); JUDGE = ("openai/gpt-6.2-sol", "anthropic/claude-sonnet-5.6"); TONE = ("anthropic/claude-sonnet-5.6", "openai/gpt-6.1-terra"); FIND = ("deepseek/deepseek-v4.1-flash-1214", "z-ai/glm-5.3-flash")
 RUN = {}; CV = threading.Condition(); LINE = []
 for x in (OUT, WORK): os.makedirs(x, exist_ok=True)
-STEPS = [("cast", "Working out who is who"), ("scenes", "Splitting chapters into scenes"), ("looks", "Tracking what everyone looks like"), ("places", "Finding places and key objects"), ("moments", "Choosing the moment to draw in each scene"), ("outfits", "Working out outfits"), ("parts", "Finding the places inside each location"), ("facts", "Collecting every description of each place and object"), ("keys", "Picking the scenes that matter most"), ("style", "Reading the tone and suggesting a style"), ("about", "Writing who each character is")]
+STEPS = [("cast", "Working out who is who"), ("scenes", "Splitting chapters into scenes"), ("looks", "Tracking what everyone looks like"), ("places", "Finding places and key objects"), ("moments", "Choosing the moment to draw in each scene"), ("outfits", "Working out outfits"), ("parts", "Finding the places inside each location"), ("facts", "Collecting every description of each place and object"), ("keys", "Picking the scenes that matter most"), ("style", "Reading the tone and suggesting a style"), ("about", "Writing who each character is"), ("ages", "Settling how old to draw everyone"), ("hair", "Matching hair to each outfit")]
 class Stopped(Exception): pass
 def pub(pid, name, none=None): return library.load(f"{OUT}/{pid}/{name}.json", none)
 def path(rel):
@@ -162,6 +162,76 @@ def about(j, pid, items, full, p, was):
         try: return i, j.ask(WRITER, ABOUT.replace("{size}", LEAD if big else SIDE), q, ABOUT_S, "medium" if big else "low")["about"].strip()
         except RuntimeError: j.bad["about"] += 1; return i, was.get(i, "")
     return {i: t for i, t in j.each(one, C) if t}
+AGES = """You decide how old an artist should draw each character of a novel or series, one answer per character per book. You get the characters with their scene counts, numbered statements about them, passages from the books that mention ages, and ages already settled for other characters.
+Draw each person at the age they are for MOST of their scenes in that book. A childhood memory, a flashback, a vision or a prologue years earlier never sets the age.
+Work the ages out together. Use stated ages, and chain the relative ones: if one person is seventeen and another is a year younger, the second is about sixteen. Friends who grew up together and are treated as equals are about the same age unless the text says otherwise. Time passing moves ages on, and a later book is never younger than an earlier one. Use what people do: posts they hold, children they have, how long ago things happened.
+`girl`, `boy`, `child`, `kid`, `young man` and `young lady`, said by or about a teenager, are ordinary talk. They do not make the person a small child. Equally, being `like a grown woman` or looking `years older` for a moment is a figure of speech and does not make a teenager an adult.
+years: the age they look, as one number; for an ageless being, the age they appear to be; 0 only if nothing at all points to an age.
+text: 4 to 14 plain words for the artist, giving the rough age and the stage of life, such as `about 16, a teenager, not a small child` or `in his late fifties, still fit`. If years is 0, an empty string.
+why: at most 25 words on what in the material settles it.
+other: numbers of that character's statements that describe them at a clearly different time of life from `years`.
+drop: numbers of that character's statements that would mislead an artist about age: a family relation (`a child of the king`), ordinary talk (`described as a child`), a figure of speech (`like a grown woman`).
+Answer for every character and every book listed for them. Use only this material."""
+AGES_S = obj(people=arr(obj(id=S, books=arr(obj(book=N, years=N, text=S, why=S, other=arr(N), drop=arr(N))))))
+NUM = "(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|[1-9][0-9])(?:-(?:one|two|three|four|five|six|seven|eight|nine))?"
+AGED = re.compile(rf"\b(?:{NUM}[- ]years?[- ]old|years? (?:older|younger|his junior|her junior|his senior|her senior)|(?:older|younger) than|(?:same|own|her|his|their|your|my) age\b|in (?:his|her|their) (?:early |mid-?|late )?(?:teens|twenties|thirties|forties|fifties|sixties|seventies)|(?:turned|aged|age of|at|was|were|past) {NUM}(?=[,.;]| when| now| years))", re.I)
+YOUNG = re.compile(r"\b(child|girl|boy|kid|lad|lass|teen\w*|youth\w*|young\w*|old(er)?|aged?|elderly|grown|adult|infant|baby|toddler|adolescent)\b", re.I)
+def how_old(j, pid, items, full, p):
+    """How old to draw each person in each book: the age they are for most of it. Sets books[n]["drawn"]."""
+    C = sorted((x for x in items.values() if x["type"] == "character" and not x.get("group")), key=lambda x: (-sum(b.get("scenes", 0) for b in x["books"].values()), x["id"])); G = [C[k:k + 24] for k in range(0, len(C), 24)]; j.step("ages", len(G)); T = {str(n): library.text(pid, n) or {} for n in range(1, len(p["books"]) + 1)}
+    said = []; seen = collections.defaultdict(set)
+    for n, t in T.items():
+        for c in t.values():
+            for k, q in c["paragraphs"].items():
+                for m in AGED.finditer(q): a = max(0, m.start() - 170); said.append((n, k, q[a:m.end() + 130].replace("\n", " ")))
+    for s in full:
+        for i, d in s["looks"].items(): seen[(i, str(s["book"]))] |= set(d["look"].get("age") or [])
+    done = []; out = {}
+    for g in G:
+        W = {w for x in g + C[:12] for w in re.findall(r"[A-Z][\w'’-]+", x["name"]) if w.lower() not in GEN and len(w) > 2}; rx = re.compile(r"\b(?:" + "|".join(sorted(map(re.escape, W), key=len, reverse=True) or ["$^"]) + r")\b"); L = {}; q = []
+        near = [x for x in said if rx.search(x[2])]; rest = [x for x in said if not rx.search(x[2])]; near = near if len(near) <= 220 else near[::max(1, len(near) // 220)]
+        for x in g:
+            q.append(f"{x['id']}: {x['name']}"); k = 0
+            for n, b in sorted(x["books"].items(), key=lambda t: int(t[0])):
+                A = [l["text"] for l in b.get("looks", []) + b.get("changes", []) if l.get("slot") == "age" or YOUNG.search(l["text"])]; A = list(dict.fromkeys(A + sorted(seen[(x["id"], n)]))); q.append(f"  book {n}, {b.get('scenes', 0)} scenes")
+                for a in A: L[(x["id"], k)] = (n, a); q.append(f"    {k}. {a}"); k += 1
+        u = "CHARACTERS\n" + "\n".join(q) + ("\n\nALREADY SETTLED\n" + "\n".join(done) if done else "") + "\n\nPASSAGES ABOUT AGE\n" + "\n".join(f"[book {n}, {k}] ...{t}..." for n, k, t in near + rest[:60])
+        try: R = j.ask(WRITER, AGES, u[:160000], AGES_S, "medium")["people"]
+        except RuntimeError: j.bad["ages"] += 1; j.tick(); continue
+        by = {x["id"]: x for x in g}
+        for r in R:
+            x = by.get(r["id"])
+            for a in r["books"] if x else []:
+                b = x["books"].get(str(a["book"]))
+                if b is None or not a["text"].strip() or not 0 < a["years"] < 100000: continue
+                y = a["years"]; line = lambda K: list(dict.fromkeys(L[(x["id"], k)][1] for k in K if (x["id"], k) in L and L[(x["id"], k)][0] == str(a["book"])))
+                # under 18 is always young; someone the cast list calls young is only grown when clearly past it
+                b["drawn"] = {"years": y, "text": a["text"].strip(), "why": a["why"].strip(), "young": y < 18 or (y < 20 and (x.get("age") != "adult" or any(z.get("drawn", {}).get("years", 99) < 18 for z in x["books"].values()))), "other": line(a["other"]), "drop": line(a["drop"])}; done.append(f"{x['name']}, book {a['book']}: {a['text']}")
+        j.tick()
+HAIR = """You are the hair stylist for an illustrated novel. For each outfit one character wears, say how their hair is worn with it, so the hair belongs with the clothes. You get the character, what the books say about their hair, and numbered outfits with a few of the scenes each is worn in.
+What the books say comes first, always. Never change hair colour, length, texture or a fixed hairstyle the character is known for; if the books say how the hair is worn with an outfit or in those scenes, use that.
+Where the books are silent, match the outfit, the person's station and their world. Ragged, poor or filthy clothes: unkempt, tangled, or tied back any old way. Plain working or village clothes: simple and a little untidy. Travel and fighting clothes: practical, tied or braided out of the way, windblown. Uniforms and formal robes: neat and disciplined. Fine and court clothes: properly dressed, elegant, as a person of that rank would have it done, with pins or ornaments only if the outfit already has them. This picture shows each outfit as it normally looks, clean and undamaged, so leave out what only happened in one scene: wet, sodden, blown about, bloodied, messed up in a fight or covered by a hood. Say how the hair is done before that, or with the hood down. Two outfits of very different standing must not have the same hair, unless it is cropped or fixed. The same goes for a beard.
+hair: 8 to 28 plain words saying how it is arranged and how well kept it is. Do not guess a colour or length the books don't give. An empty string if the person has no hair, is a creature without any, or it is fully covered.
+book: true only if the books themselves say it is worn this way with this outfit.
+Answer for every outfit number."""
+HAIR_S = obj(outfits=arr(obj(n=N, hair=S, book=B)))
+LOCKS = re.compile(r"\b(hair\w*|braid\w*|bald|beard\w*|curl\w*|locks|ponytail|topknot|bun|shaved|moustache|mustache|mane|bangs|tresses)\b", re.I)
+def hair_for(j, items, full, OF):
+    """How the hair is worn with each outfit, from the book where it says, else to suit the clothes. Sets outfit["hair"]."""
+    at = {s["id"]: s for s in full}; who = [items[i] for i, L in OF.items() if L and i in items and not items[i].get("group")]; j.step("hair", len(who))
+    def one(x):
+        L = OF[x["id"]]; F = list(dict.fromkeys(f"[book {n}] {l['text']}" for n, b in sorted(x["books"].items(), key=lambda t: int(t[0])) for l in b.get("looks", []) + b.get("changes", []) if l.get("slot") == "hair" or LOCKS.search(l["text"]))); q = f"CHARACTER: {x['name']}\nDRAWN AGE: " + next((b["drawn"]["text"] for b in x["books"].values() if b.get("drawn")), "not known") + "\n\nWHAT THE BOOKS SAY ABOUT THEIR HAIR\n" + ("\n".join(F) or "nothing") + "\n\nOUTFITS"
+        for n, o in enumerate(L):
+            ss = [at[s] for s in o["scenes"] if s in at]; h = list(dict.fromkeys(t for s in ss for k, v in ((s["looks"].get(x["id"]) or {}).get("look") or {}).items() for t in v if (k == "hair" or LOCKS.search(t))))[:6]; q += f"\n{n}. {o['name']}: {o['look']}" + "".join(f"\n   scene: {s['summary']}" for s in ss[:: max(1, len(ss) // 4)][:4]) + (f"\n   hair in some of those scenes: {'; '.join(h)}" if h else "")
+        try: R = j.ask(WRITER, HAIR, q, HAIR_S, "low")["outfits"]
+        except RuntimeError: j.bad["hair"] += 1; return
+        for r in R:
+            if 0 <= r["n"] < len(L): L[r["n"]]["hair"] = {"text": r["hair"].strip(), "book": r["book"]} if r["hair"].strip() else None
+    j.each(one, who)
+def polish(pid):
+    """Settles ages and hair for a project whose tabs are already built, without touching anything else."""
+    p = library.find(pid); j = Job(pid); j.save = lambda: None; rd = lambda r, n: library.load(path(r), n); L = rd(f"data/{pid}.json", []); I = {x["id"]: x for x in L}; full = rd(f"prompts/{pid}-scenes.json", []); OF = rd(f"data/{pid}-outfits.json", {}) or {}
+    how_old(j, pid, I, full, p); hair_for(j, I, full, OF); d = f"{OUT}/{pid}"; os.makedirs(d, exist_ok=True); library.dump(d + "/items.json", L); library.dump(d + "/outfits.json", OF); return dict(j.bad), j.usd
 def describe(pid):
     """Writes the notes for a project whose tabs are already built, without touching anything else."""
     p = library.find(pid); j = Job(pid); j.save = lambda: None; rd = lambda r, n: library.load(path(r), n); r = about(j, pid, {x["id"]: x for x in rd(f"data/{pid}.json", [])}, rd(f"prompts/{pid}-scenes.json", []), p, rd(f"data/{pid}-about.json", {}) or {}); os.makedirs(f"{OUT}/{pid}", exist_ok=True); library.dump(f"{OUT}/{pid}/about.json", r); return r, dict(j.bad), j.usd
@@ -379,7 +449,7 @@ def build(j):
     order = lambda s: (s["book"], s["id"]); full = sorted(full0 + new + lost, key=order); names = {**{i: x["name"] for i, x in items.items() if x["type"] == "character"}, **(page0.get("names") or {})}
     for s in full: [names.setdefault(i, d["name"]) for i, d in s["looks"].items()]
     page = sorted((page0.get("scenes") or []) + [{k: v for k, v in s.items() if k != "looks"} for s in new + lost], key=order); d = f"{OUT}/{pid}"; os.makedirs(d, exist_ok=True)
-    told = about(j, pid, items, full, p, told)
+    told = about(j, pid, items, full, p, told); how_old(j, pid, items, full, p); hair_for(j, items, full, OF)
     if j.stop: raise Stopped()
     L = sorted(items.values(), key=lambda x: (("character", "location", "object").index(x["type"]), -x["mentions"], x["id"])); c = collections.Counter(x["type"] for x in L)
     library.dump(d + "/full.json", full); library.dump(d + "/scenes.json", {"names": names, "scenes": page}); library.dump(d + "/outfits.json", OF); library.dump(d + "/places.json", PL); library.dump(d + "/about.json", told); library.dump(d + "/items.json", L)
